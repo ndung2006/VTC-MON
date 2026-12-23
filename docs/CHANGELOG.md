@@ -1,5 +1,56 @@
 # CHANGELOG — VTC-MON
 
+## Bản Coolify (2026-12-23)
+
+Chưa deploy lên máy thật nào; chỉ viết file local, chưa commit/push
+là việc của bước sau. Docker không có sẵn trên máy làm việc này nên
+`docker compose config` chưa chạy được ở đây — chạy
+`verify-zbx.py` đầy đủ và `docker compose config` trên máy deploy
+trước khi coi bản Coolify là xong.
+
+### Thêm mới
+
+- `docker-compose.coolify.yml` — bản Coolify của stack GĐA, dùng
+  khi cài VTC-MON như 1 app mới trong Coolify v4.7.13 cạnh app
+  `vtc-log-dev` (cùng server localhost, project VTCLOG /
+  production). Bản CLI `docker-compose.yml` giữ nguyên, vẫn là
+  bản chính. Khác biệt duy nhất so với bản CLI: (1) không dùng
+  Docker secrets dạng file — mật khẩu DB bằng biến môi trường
+  `POSTGRES_PASSWORD` (nhập trong Environment Variables của
+  Coolify); (2) `zabbix-web` không publish 443:8443 — Coolify
+  route domain tới internal port 8443 (cổng 443 đã bị proxy
+  Coolify chiếm); (3) giữ nguyên publish 10051 và 162/udp.
+  Image, poller/cache, healthcheck, giới hạn RAM/CPU, 3 mạng
+  zbx-backend / zbx-front / zbx-lan giữ nguyên như bản CLI.
+- `docs/huong-dan-cai-dat-coolify.md` — hướng dẫn từng bước
+  trong giao diện Coolify: + New Resource → Application →
+  GitHub repo `ndung2006/VTC-MON` branch `main` → Build Pack
+  Docker Compose → Base Directory `/` → Docker Compose Location
+  `/docker-compose.coolify.yml` → Compose deployment = Raw →
+  Environment Variables (bảng đầy đủ, biến nào bắt buộc) →
+  Domains cho `zabbix-web`, internal port 8443, Force HTTPS →
+  Deploy → đăng nhập lần đầu → Telegram → provision GĐA →
+  verify → test wan1 / rút cổng switch. Ghi rõ: không bật Auto
+  Deploy vội; kiểm tra RAM/ổ trước; MIB/cert đưa lên host sau
+  deploy (đường dẫn thư mục app đã clone phụ thuộc Coolify,
+  kiểm tra bằng Terminal trước khi copy, đừng đoán).
+- `scripts/verify-zbx.py --only-local`: thêm kiểm tra bản
+  Coolify (parse YAML, không secrets file, không publish 443,
+  vẫn ghim 7.0.33/2.30.0, vẫn có 10051 và 162/udp).
+- `README.md`: thêm mục "Bản Coolify" trỏ sang file hướng dẫn
+  và `docker-compose.coolify.yml`.
+
+### Chưa chắc chắn — cần kiểm trên máy thật
+
+- Đường dẫn thư mục repo đã clone của app Coolify trên host
+  (để copy MIB/cert và tạo file `secrets/zabbix_api_token` cho
+  `provision.py`): hướng dẫn ghi là kiểm tra bằng Terminal
+  trước khi copy, chưa xác nhận đường dẫn cụ thể.
+- Coolify có ghi đè `COMPOSE_PROJECT_NAME` / tên project Compose
+  hay không: hướng dẫn ghi cứ để Coolify quyết, chưa kiểm chứng.
+- `docker compose config` cho bản Coolify chưa chạy được ở đây
+  (không có Docker) — phải chạy trên máy deploy.
+
 ## GĐA — Dựng nền (2026-12-23)
 
 Lần đầu viết file. Chưa deploy lên máy thật nào; chưa commit/push

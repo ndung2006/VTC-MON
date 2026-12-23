@@ -62,7 +62,8 @@ Bản kiểm tra thiết kế: `docs/kiem-tra-thiet-ke-2026-12-23.md`
 ## Cấu trúc repo
 
 ```
-docker-compose.yml          # zbx-hn-01 (GĐA)
+docker-compose.yml          # zbx-hn-01 (GĐA) — bản CLI, bản chính
+docker-compose.coolify.yml  # zbx-hn-01 — bản Coolify (xem dưới)
 docker-compose.proxy.yml    # zbx-kh-01 (phase cuối)
 .env.example                # mẫu biến môi trường (không giá trị thật)
 secrets/                    # bí mật — NGOÀI GIT, xem secrets/README.md
@@ -81,7 +82,36 @@ docs/
   CHANGELOG.md
 ```
 
-## GĐA — Dựng nền trên zbx-hn-01 (từng bước)
+## Bản Coolify
+
+Muốn cài VTC-MON như 1 app mới trong Coolify v4.7.13, cạnh app
+`vtc-log-dev`, cùng server `localhost`, project VTCLOG /
+production thì dùng **bản Coolify**, không dùng bản CLI:
+
+- File: `docker-compose.coolify.yml`
+- Hướng dẫn từng bước trong giao diện Coolify:
+  `docs/huong-dan-cai-dat-coolify.md`
+
+Khác biệt duy nhất so với bản CLI (bản CLI
+`docker-compose.yml` vẫn là bản chính, giữ nguyên):
+
+1. **Không dùng Docker secrets dạng file** — mật khẩu DB đọc
+   bằng biến môi trường `POSTGRES_PASSWORD` (nhập trong
+   Environment Variables của Coolify). File secrets
+   `./secrets/db_user` + `./secrets/db_password` không có
+   trong git nên Coolify clone về sẽ thiếu.
+2. **Web không publish cổng 443** — cổng 443 đã bị proxy của
+   Coolify chiếm; Coolify route domain tới internal port 8443
+   của service `zabbix-web`.
+3. **Giữ nguyên publish 10051 và 162/udp** — proxy Coolify
+   không route UDP, trap phải đi thẳng host port.
+
+Trong Coolify chọn Build Pack **Docker Compose**, Base Directory
+`/`, Docker Compose Location `/docker-compose.coolify.yml`,
+Advanced → Compose deployment = **Raw**. **Không bật Auto Deploy
+vội** — deploy tay lần đầu, kiểm tra đạt rồi mới bật.
+
+## GĐA — Dựng nền trên zbx-hn-01 (từng bước, bản CLI)
 
 > Không thao tác trên thiết bị phát sóng đang chạy. Mọi thử nghiệm
 > làm trên thiết bị dự phòng hoặc dịch vụ thử, ngoài giờ cao điểm,

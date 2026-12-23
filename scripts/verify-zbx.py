@@ -14,6 +14,10 @@ không in ra log). Telegram KHÔNG gửi tin thử tự động: script chỉ
 kiểm tra media type Telegram đã có và đang bật; tin thử gửi tay
 trong web (Administration -> Media types -> Telegram -> Test).
 
+Kiểm tra local (--only-local) gồm cả bản Coolify
+(docker-compose.coolify.yml): parse YAML, không secrets file,
+không publish 443, vẫn ghim 7.0.33/2.30.0, vẫn có 10051 và 162/udp.
+
 Chỉ dùng thư viện chuẩn Python. Thoát 0 khi không có mục LỖI,
 thoát 1 khi có ít nhất một mục LỖI. CẢNH BÁO không làm lỗi thoát.
 """
@@ -64,7 +68,7 @@ def check_compose_yaml():
         import yaml  # type: ignore
     except ImportError:
         yaml = None
-    for fname in ("docker-compose.yml", "docker-compose.proxy.yml"):
+    for fname in ("docker-compose.yml", "docker-compose.proxy.yml", "docker-compose.coolify.yml"):
         path = REPO_ROOT / fname
         if not path.is_file():
             check(f"Compose {fname} tồn tại", "LỖI", "không thấy file")
@@ -89,7 +93,7 @@ def check_compose_yaml():
 
 
 def check_version_pins():
-    for fname in ("docker-compose.yml", "docker-compose.proxy.yml"):
+    for fname in ("docker-compose.yml", "docker-compose.proxy.yml", "docker-compose.coolify.yml"):
         text = (REPO_ROOT / fname).read_text(encoding="utf-8")
         if ":latest" in text or "latest-" in text:
             check(f"{fname}: không dùng tag latest", "LỖI", "còn tag latest trong file")
@@ -99,19 +103,20 @@ def check_version_pins():
             check(f"{fname}: không bật AllowUnsupportedDBVersions", "LỖI", "cờ này đang = 1")
         elif "ALLOWUNSUPPORTEDDBVERSIONS" in text.upper():
             check(f"{fname}: không bật AllowUnsupportedDBVersions", "ĐẠT", "đang = 0")
-    main = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    if f"ubuntu-{EXPECTED_ZABBIX}" in main:
-        check("Ghim Zabbix 7.0.33", "ĐẠT", "mọi image Zabbix dùng ubuntu-7.0.33")
-    else:
-        check("Ghim Zabbix 7.0.33", "LỖI", f"không thấy ubuntu-{EXPECTED_ZABBIX} trong docker-compose.yml")
-    if f"timescaledb:{EXPECTED_TIMESCALE_TAG}" in main:
-        check(
-            "Ghim TimescaleDB 2.30.0-pg16",
-            "ĐẠT",
-            "nằm trong khoảng 2.13.0–2.32.X mà Zabbix 7.0.33 hỗ trợ",
-        )
-    else:
-        check("Ghim TimescaleDB 2.30.0-pg16", "LỖI", f"không thấy timescale/timescaledb:{EXPECTED_TIMESCALE_TAG}")
+    for fname in ("docker-compose.yml", "docker-compose.coolify.yml"):
+        text = (REPO_ROOT / fname).read_text(encoding="utf-8")
+        if f"ubuntu-{EXPECTED_ZABBIX}" in text:
+            check(f"Ghim Zabbix 7.0.33 ({fname})", "ĐẠT", "mọi image Zabbix dùng ubuntu-7.0.33")
+        else:
+            check(f"Ghim Zabbix 7.0.33 ({fname})", "LỖI", f"không thấy ubuntu-{EXPECTED_ZABBIX} trong {fname}")
+        if f"timescaledb:{EXPECTED_TIMESCALE_TAG}" in text:
+            check(
+                f"Ghim TimescaleDB 2.30.0-pg16 ({fname})",
+                "ĐẠT",
+                "nằm trong khoảng 2.13.0–2.32.X mà Zabbix 7.0.33 hỗ trợ",
+            )
+        else:
+            check(f"Ghim TimescaleDB 2.30.0-pg16 ({fname})", "LỖI", f"không thấy timescale/timescaledb:{EXPECTED_TIMESCALE_TAG} trong {fname}")
 
 
 def check_proxy_buffer():
@@ -122,6 +127,72 @@ def check_proxy_buffer():
         check("Proxy Khánh Hòa: buffer offline 24 giờ, disk", "ĐẠT")
     else:
         check("Proxy Khánh Hòa: buffer offline", "LỖI", "thiếu ProxyBufferMode=disk hoặc ProxyOfflineBuffer=24")
+
+
+def check_coolify():
+    """Bản Coolify (docker-compose.coolify.yml): không secrets file,
+    không publish 443, vẫn ghim phiên bản, vẫn có 10051 và 162/udp."""
+    path = REPO_ROOT / "docker-compose.coolify.yml"
+    if not path.is_file():
+        check("Coolify: file docker-compose.coolify.yml", "LỖI", "không thấy file")
+        return
+    text = path.read_text(encoding="utf-8")
+    # 1. Không secrets dạng file.
+    if "POSTGRES_PASSWORD_FILE" in text or "POSTGRES_USER_FILE" in text or "_FILE:" in text:
+        check("Coolify: không dùng secrets dạng file", "LỖI", "còn *_FILE trong file — bí mật phải đọc bằng biến môi trường")
+    else:
+        check("Coolify: không dùng secrets dạng file", "ĐẠT", "mật khẩu DB bằng POSTGRES_PASSWORD (env var Coolify)")
+    try:
+        import yaml  # type: ignore
+        data = yaml.safe_load(text)
+    except ImportError:
+        data = None
+    except Exception as exc:  # noqa: BLE001
+        check("Coolify: parse YAML", "LỖI", str(exc))
+        return
+    if data is not None:
+        if "secrets" in data:
+            check("Coolify: không có top-level secrets:", "LỖI", "file còn khóa secrets")
+        else:
+            check("Coolify: không có top-level secrets:", "ĐẠT")
+        services = data.get("services", {}) or {}
+        web = services.get("zabbix-web", {}) or {}
+        ports = web.get("ports") or []
+        if ports:
+            check("Coolify: web không publish 443", "LỖI", f"zabbix-web còn publish ports: {ports} — cổng 443 đã bị proxy Coolify chiếm")
+        else:
+            check("Coolify: web không publish 443", "ĐẠT", "Coolify route domain tới internal port 8443")
+        server = services.get("zabbix-server", {}) or {}
+        server_ports = [str(p) for p in (server.get("ports") or [])]
+        if any("10051" in p for p in server_ports):
+            check("Coolify: server vẫn publish 10051", "ĐẠT")
+        else:
+            check("Coolify: server vẫn publish 10051", "LỖI", "thiếu 10051 — proxy Khánh Hòa và agent/sender cần host port này")
+        traps = services.get("zabbix-snmptraps", {}) or {}
+        trap_ports = [str(p) for p in (traps.get("ports") or [])]
+        if any("162" in p and "udp" in p for p in trap_ports):
+            check("Coolify: snmptraps vẫn publish 162/udp", "ĐẠT")
+        else:
+            check("Coolify: snmptraps vẫn publish 162/udp", "LỖI", "thiếu 162/udp — proxy Coolify không route UDP")
+        images = [str(s.get("image", "")) for s in services.values() if isinstance(s, dict)]
+        if images and all("7.0.33" in i or "2.30.0" in i or "0.44.0" in i for i in images):
+            check("Coolify: image đã ghim", "ĐẠT", f"{len(images)} service, Zabbix 7.0.33 / TimescaleDB 2.30.0 / Vector 0.44.0")
+        else:
+            check("Coolify: image đã ghim", "LỖI", f"image chưa ghim đúng: {images}")
+    else:
+        # Không có PyYAML: kiểm tra thô bằng text.
+        if '"443:8443"' in text or "'443:8443'" in text or "443:8443" in text:
+            check("Coolify: web không publish 443", "LỖI", "còn 443:8443 trong file")
+        else:
+            check("Coolify: web không publish 443", "ĐẠT")
+        if "10051:10051" in text:
+            check("Coolify: server vẫn publish 10051", "ĐẠT")
+        else:
+            check("Coolify: server vẫn publish 10051", "LỖI", "thiếu 10051")
+        if "162:1162/udp" in text:
+            check("Coolify: snmptraps vẫn publish 162/udp", "ĐẠT")
+        else:
+            check("Coolify: snmptraps vẫn publish 162/udp", "LỖI", "thiếu 162/udp")
 
 
 def check_secrets_hygiene():
@@ -332,6 +403,7 @@ def main():
     check_compose_yaml()
     check_version_pins()
     check_proxy_buffer()
+    check_coolify()
     check_secrets_hygiene()
     check_csv()
     check_trap_shipper_tls()
