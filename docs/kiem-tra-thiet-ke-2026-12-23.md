@@ -56,19 +56,20 @@ Thời gian 6–9 tuần cho một người là **lạc quan**. GĐD (uplink, tu
 
 ## P0 — Phải sửa trước khi bắt đầu GĐA
 
-### P0-1. Dải IP `192.169.30.x` gần như chắc chắn là gõ sai
+### P0-1. Dải IP `192.169.30.x` — ĐÃ CHỐT ĐÚNG (21:20 ngày 23/12/2026)
 
 - File gốc ghi Encoder Electra X2 `192.169.30.101–113` và MSSQL
-  `192.169.30.150–151`, và mục “Câu hỏi cần chốt” ghi
-  “dải 192.169.30.x … đã xác nhận là đúng”.
-- `192.169.0.0/16` là dải **public**, không phải dải private
-  (RFC 1918 là `192.168.0.0/16`). Mọi subnet khác trong thiết kế
-  đều là `192.168.x` (Headend `.20`, uplink `.40`, FortiGate `.90`).
-- Nếu file `inventory/thiet-bi.csv` dùng `192.169.30.x` thì
-  provision sẽ ping/check nhầm ra Internet, hoặc trỏ sai máy.
-- **Sửa:** KTCN xác nhận lại bằng văn bản: `192.168.30.x` hay
-  đúng là `192.169.30.x` và vì sao dùng dải public nội bộ.
-  Đừng chỉ sửa trong docx — sửa cả trong CSV khi làm GĐA.
+  `192.169.30.150–151`. User xác nhận ngày 23/12/2026:
+  **đúng là `192.169.30.x`, không phải gõ sai thành `192.168.30.x`**.
+- Lưu ý còn lại, không phải lỗi: `192.169.0.0/16` là dải
+  **public**, không phải dải private (RFC 1918 là `192.168.0.0/16`),
+  trong khi mọi subnet khác trong thiết kế đều là `192.168.x`
+  (Headend `.20`, uplink `.40`, FortiGate `.90`).
+- **Việc cần làm ở GĐA:** ghi rõ dải này vào tài liệu mạng
+  (đang dùng dải public nội bộ, không route ra Internet),
+  kiểm tra FortiGate/switch không NAT hoặc route nhầm
+  `192.169.30.0/24` ra ngoài, và dùng đúng dải này trong
+  `inventory/thiet-bi.csv`. Không sửa thành `192.168.30.x`.
 
 ### P0-2. Tiêu chí nghiệm thu mâu thuẫn với chu kỳ đo và chống chập chờn
 
@@ -305,7 +306,7 @@ chúng chặn việc viết trigger thật, không chặn việc dựng nền G�
 
 | Giai đoạn | Đánh giá |
 |---|---|
-| GĐA — Dựng nền (tuần 1) | Làm được ngay sau khi sửa P0-1, P0-4, P0-5, P0-6, P0-7. Thêm vào GĐA: bảng ước tính NVPS, cặp phiên bản Zabbix/TimescaleDB, cấu hình proxy buffer, dead-man switch tối thiểu (P1-1). |
+| GĐA — Dựng nền (tuần 1) | Làm được ngay sau khi sửa P0-4, P0-5, P0-6, P0-7 (P0-1 đã chốt đúng ngày 23/12). Thêm vào GĐA: bảng ước tính NVPS, cặp phiên bản Zabbix/TimescaleDB, cấu hình proxy buffer, dead-man switch tối thiểu (P1-1). |
 | GĐB — Headend (tuần 2–3) | Làm được. Lưu ý P0-3 (agent 1 cho Server 2012) và P0-2 (cửa sổ trigger theo mức). |
 | GĐC — Probe Bridge (tuần 3–4) | Làm được, nhưng dọn probe + NTP + mẫu XML phải xong **trước** khi viết template, không làm song song. LLD theo `status`/`pidinfo`, không theo `alarms`. |
 | GĐD — Uplink Hà Nội (tuần 4–7) | Tách serial ra khỏi đường găng (P1-4). Phần SNMP làm trước, nghiệm thu Hà Nội không chờ serial. |
@@ -320,7 +321,7 @@ phần nào làm song song được với phần nào.
 
 ## Checklist chốt trước GĐA (đưa cho KTCN / anh Dũng)
 
-- [ ] Xác nhận bằng văn bản: `192.168.30.x` hay `192.169.30.x` (P0-1).
+- [x] Xác nhận dải IP: đúng là `192.169.30.x` (user chốt 23/12/2026, P0-1 đã đóng).
 - [ ] Cấu hình thật máy zbx-hn-01 (CPU/RAM/ổ) để chia tài nguyên
       với máy log.
 - [ ] Cặp phiên bản Zabbix 7.0.x + TimescaleDB + PostgreSQL 16 (P0-4).
