@@ -1,184 +1,242 @@
-# Hướng dẫn cài VTC-MON bằng Coolify (v4.7.13)
+# Hướng dẫn cài VTC-MON bằng Coolify
 
-Cài VTC-MON như **1 app mới trong Coolify, cạnh app `vtc-log-dev`**,
-cùng server `localhost`, project VTCLOG / environment `production`,
-stack Compose riêng `vtc-zabbix` — không gộp chung với stack của
-vtc-log, không sửa `docker-compose.yml` bản CLI.
+- Cài VTC-MON như một app mới trong Coolify, cạnh app `vtc-log-dev`.
 
-File Compose dùng cho bản này: `docker-compose.coolify.yml`
-(bản CLI `docker-compose.yml` vẫn là bản chính; bản Coolify chỉ
-khác ở 3 điểm bắt buộc: bí mật bằng biến môi trường thay vì file,
-web không publish 443, giữ nguyên 10051 và 162/udp).
+- Dùng cùng server `localhost`, cùng project VTCLOG và environment `production`.
 
-> Không thao tác trên thiết bị phát sóng đang chạy. Mọi thử nghiệm
-> làm trên thiết bị dự phòng hoặc dịch vụ thử, ngoài giờ cao điểm,
-> có anh Dũng đồng ý.
+- Dùng stack Compose riêng `vtc-zabbix`. Không gộp chung với stack của vtc-log.
 
-## 0. Kiểm tra trước khi tạo app
+- Dùng file `docker-compose.coolify.yml`. Không dùng file `docker-compose.yml` cho bản này.
 
-1. Vào Coolify → **Servers** → server `localhost`: kiểm tra RAM
-   và ổ còn trống. Zabbix cần khoảng **4 vCPU, 8–16 GB RAM,
-   SSD 200–500 GB**, cộng với phần Wazuh của `vtc-log-dev` đang
-   chạy chung máy. Không đủ tài nguyên thì đừng deploy — nâng
-   máy hoặc tách máy trước.
-2. Kiểm tra cổng trên host (Terminal của Coolify, hoặc SSH vào
-   máy): cổng **443 đã bị proxy của Coolify chiếm** — đó là lý
-   do bản Coolify không publish 443 cho web Zabbix. Cổng
-   **10051** và **162/udp** phải còn trống (chưa có app nào khác
-   dùng); nếu đã bị chiếm thì dừng lại, xử lý trùng cổng trước.
-3. Đồng bộ NTP trên máy về hệ thống đồng bộ thời gian của
-   Headend. Nếu không, timestamp của probe, Zabbix và hệ thống
-   log lệch nhau và không đối chiếu được sự kiện.
-4. Chuẩn bị sẵn: domain thật cho web Zabbix (ví dụ dưới đây
-   dùng `zbx.vtctech.xyz` — **đây chỉ là ví dụ, điền domain
-   thật của Dũng**), IP/hostname thật của syslog-ng, bot Telegram
-   riêng cho Zabbix + chat ID nhóm KTCN (cần ở bước 7, chưa chặn
-   bước deploy).
+- File `docker-compose.yml` là bản CLI và vẫn là bản chính. Bản Coolify chỉ khác ở ba điểm bắt buộc.
 
-## 1. Tạo app mới trong Coolify
+- Ba điểm khác đó là bí mật bằng biến môi trường thay vì file, web không publish 443, và giữ nguyên 10051 cùng 162/udp.
 
-1. Mở Coolify (`coolify.vtctech.xyz`) → **Projects** → project
-   **VTCLOG** → environment **production** (đúng màn hình đang
-   có 1 resource `vtc-log-dev`).
-2. Bấm **+ New Resource** (góc phải trên) → chọn **Application**.
-3. Source: chọn GitHub (Public repository hoặc GitHub App đã
-   nối) → repo **`ndung2006/VTC-MON`** → branch **`main`**.
-   Repo này đang là public hay private thì chọn source tương ứng;
-   nếu Coolify báo không thấy repo thì kiểm tra quyền GitHub App /
-   deploy key trước, đừng sửa URL repo.
-4. **Build Pack / Build strategy: Docker Compose.**
-5. **Base Directory: `/`** (thư mục gốc của repo).
-6. **Docker Compose Location: `/docker-compose.coolify.yml`**
-   (không phải `/docker-compose.yml` — file đó là bản CLI, dùng
-   secrets dạng file và publish 443, deploy qua Coolify sẽ lỗi).
-7. Lưu cấu hình. **Chưa bấm Deploy.**
+- Không thao tác trên thiết bị phát sóng đang chạy.
 
-## 2. Đặt Compose deployment = Raw
+- Làm mọi thử nghiệm trên thiết bị dự phòng hoặc dịch vụ thử, ngoài giờ cao điểm, khi anh Dũng đã đồng ý.
 
-Vào app vừa tạo → **Advanced** → **Docker compose** →
-**Compose deployment** → chọn **Raw (deploy file as-is)**.
+## Kiểm tra trước khi tạo app
 
-Bước này bắt buộc: ở chế độ mặc định Coolify sẽ tự sửa
-ports/networks trong file Compose; ở chế độ Raw thì file
-`docker-compose.coolify.yml` được áp dụng gần như nguyên vẹn,
-giữ đúng publish `10051` và `162/udp`, giữ đúng 3 mạng
-`zbx-backend` (internal) / `zbx-front` / `zbx-lan`.
+- Mở Coolify rồi vào Servers rồi chọn server `localhost`.
 
-## 3. Nhập Environment Variables
+- Kiểm tra RAM và ổ còn trống. Zabbix cần khoảng 4 vCPU, RAM 8 đến 16 GB và SSD 200 đến 500 GB.
 
-Vào app → **Environment Variables**. Nhập từng biến dưới đây.
-**Không ghi giá trị thật vào tài liệu hay vào git** — chỉ nhập
-trong giao diện Coolify, đánh dấu biến mật khẩu là Secret/Build
-variable theo giao diện Coolify đang hiện.
+- Cộng thêm phần Wazuh của `vtc-log-dev` đang chạy chung máy.
 
-| Biến | Bắt buộc? | Giá trị điền | Ghi chú |
-|---|---|---|---|
-| `POSTGRES_USER` | Không (mặc định `zabbix`) | `zabbix` | Tên user DB. |
-| `POSTGRES_DB` | Không (mặc định `zabbix`) | `zabbix` | Tên DB. |
-| `POSTGRES_PASSWORD` | **Bắt buộc** | Mật khẩu mạnh tự sinh (ví dụ `openssl rand -base64 24`) | **Không có giá trị mặc định.** Chưa đặt biến này thì Compose lỗi rõ ràng thay vì chạy với mật khẩu rỗng. Đánh dấu Secret. Sau này đổi mật khẩu thì đổi ở đây rồi Redeploy. |
-| `SYSLOG_NG_HOST` | **Bắt buộc (điền IP thật)** | IP/hostname thật của syslog-ng | Để trống thì trap-shipper trỏ tới hostname `syslog-ng` (mặc định trong file) và sẽ không gửi được. Không tự đặt một IP "cho có". |
-| `SYSLOG_NG_PORT` | Không (mặc định `601`) | `601` | Cổng syslog-ng. |
-| `COMPOSE_PROJECT_NAME` | Không | `vtc-zabbix` | Tên project Compose riêng, tách khỏi `vtc-log`. Coolify có thể tự đặt tên project riêng của nó — nếu Coolify ghi đè thì cứ để Coolify quyết, không cần sửa. |
-| `ZABBIX_URL` | Không (cho script, không phải cho Compose) | Ví dụ `https://zbx.vtctech.xyz/` (domain thật) | URL web/API để `scripts/provision.py` / `verify-zbx.py` gọi. Điền sau khi có domain ở bước 4 cũng được. |
-| `ZABBIX_API_TOKEN_FILE` | Không | Giữ mặc định `secrets/zabbix_api_token` | Token tạo trong web Zabbix ở bước 8; script đọc từ file, không điền token vào đây. |
+- Dừng deploy khi không đủ tài nguyên. Nâng máy hoặc tách máy trước.
 
-Các thứ **không** nhập ở đây:
+- Kiểm tra cổng trên host bằng Terminal của Coolify hoặc SSH vào máy.
 
-- **Token bot Telegram và chat ID:** là secret macro của media
-  type Telegram, cấu hình trong web Zabbix ở bước 7. Không để
-  trong Environment Variables, không để trong git.
-- **Community SNMP:** là secret macro `{$SNMP_COMMUNITY}` trong
-  Zabbix (cấp host, đặt bằng API khi provision — `provision.py`
-  không tự đặt giá trị này). Không để trong template, CSV hay
-  Environment Variables — kể cả khi community hiện tại đang là
-  giá trị mặc định của hãng.
-- **PSK proxy Khánh Hòa:** chỉ dùng khi chạy
-  `docker-compose.proxy.yml` ở phase cuối, không phải GĐA.
+- Cổng 443 đã bị proxy của Coolify chiếm. Đó là lý do bản Coolify không publish 443 cho web Zabbix.
 
-## 4. Gán Domain cho web Zabbix
+- Cổng 10051 và cổng 162/udp phải còn trống. Dừng lại và xử lý trùng cổng trước khi cổng nào đã bị chiếm.
 
-Vào app → **Domains** → **Add domain**:
+- Đồng bộ NTP trên máy về hệ thống đồng bộ thời gian của Headend.
 
-- **Service:** `zabbix-web`
-- **Domain:** domain thật của Dũng, ví dụ `zbx.vtctech.xyz`
-  (ví dụ — điền domain thật, đừng dùng domain ví dụ này nếu
-  nó không phải domain của Dũng).
-- **Internal port:** `8443` (cổng HTTPS trong container của
-  image `zabbix-web-nginx-pgsql`; service này không publish
-  cổng ra host, Coolify route từ proxy của nó tới 8443).
-- Bật **Force HTTPS**.
+- Timestamp của probe, Zabbix và hệ thống log sẽ lệch nhau khi không đồng bộ NTP.
 
-Lưu ý: Coolify terminate TLS ở proxy của nó rồi mới route tới
-8443; chứng chỉ trong `./ssl/ssl.crt` + `./ssl/ssl.key` vẫn cần
-cho nginx trong container nghe 8443 (HTTPS nội bộ). Nếu chưa có
-cert nội bộ thì image tự sinh cert tự ký để chạy thử — không
-dùng cert đó cho vận hành thật.
+- Chuẩn bị sẵn domain thật cho web Zabbix.
 
-**Không** gán domain cho các service khác. Trap UDP 162 và
-server 10051 không đi qua proxy/domain của Coolify — chúng đi
-thẳng host port đã publish trong file Compose.
+- Chuẩn bị sẵn IP hoặc hostname thật của syslog-ng.
 
-## 5. Deploy
+- Chuẩn bị sẵn bot Telegram riêng cho Zabbix và chat ID nhóm KTCN. Cần hai thứ này ở bước Telegram, chưa chặn bước deploy.
 
-1. **Chưa bật Auto Deploy.** Deploy tay lần đầu, kiểm tra đạt
-   rồi mới bật (xem bước 9).
-2. Bấm **Deploy** trong app. Mở **Deployment Logs** và đợi hoàn
-   tất. Lỗi thường gặp ở lần đầu:
-   - `POSTGRES_PASSWORD must be set...` → quay lại bước 3,
-     đặt `POSTGRES_PASSWORD` rồi Deploy lại.
-   - Lỗi trùng cổng 443 → kiểm tra lại đã chọn đúng file
-     `docker-compose.coolify.yml` và chế độ Raw chưa; file
-     này không publish 443.
-   - Container `zbx-postgres` unhealthy → xem log của nó trước,
-     đừng restart cả stack vội.
-3. Kiểm tra trong Coolify: app báo Running, các container
-   `zbx-postgres`, `zbx-server`, `zbx-web`, `zbx-snmptraps`,
-   `zbx-agent2`, `zbx-trap-shipper` đều đang chạy. Có thể kiểm
-   tra bằng Terminal của Coolify trên server `localhost`:
-   ```sh
-   docker ps --format '{{.Names}} {{.Status}}'
-   ```
+## Tạo app mới trong Coolify
 
-## 6. Đăng nhập lần đầu
+- Mở Coolify rồi vào Projects rồi chọn project VTCLOG rồi chọn environment `production`.
 
-Vào domain đã gán ở bước 4 (ví dụ `https://zbx.vtctech.xyz`),
-chỉ từ mạng quản trị `10.0.9.0/24` hoặc VPN. Đăng nhập
-`Admin` / `zabbix`, rồi làm ngay:
+- Màn hình này đang có một resource là `vtc-log-dev`.
 
-1. Đổi mật khẩu Admin.
-2. Tạo tài khoản quản trị riêng, vô hiệu hóa tài khoản `Admin`
-   mặc định, tắt tài khoản `guest`.
-3. Bật 2FA (TOTP) cho mọi tài khoản.
+- Bấm nút New Resource ở góc phải trên rồi chọn Application.
 
-Sau đó: Zabbix tự tạo schema lần đầu chạy. Chạy script
-TimescaleDB của Zabbix (`postgresql/timescaledb/schema.sql`) để
-bật nén, đặt chính sách nén sau 7 ngày, và đặt Housekeeping
-trong web: History 30 ngày, Trends 2 năm, sự kiện 1 năm. Kiểm
-tra dung lượng DB sau 7 ngày chạy thật thay vì tin mặc định.
+- Chọn source GitHub rồi chọn repo `ndung2006/VTC-MON` rồi chọn branch `main`.
 
-## 7. Telegram
+- Chọn source tương ứng với quyền của repo. Kiểm tra quyền GitHub App hoặc deploy key trước khi sửa URL repo.
 
-Tạo bot riêng cho Zabbix, cấu hình media type Telegram trong
-web (Administration → Media types) bằng token + chat ID dạng
-secret macro, gửi tin thử tay và xác nhận nhóm KTCN nhận được
-tin `[ZBX]`.
+- Chọn Build Pack là Docker Compose.
 
-## 8. Provision host GĐA
+- Đặt Base Directory là `/`.
 
-GĐA chỉ provision FortiGate + switch đã có template có sẵn;
-các template VTC* làm ở GĐB/GĐC, host thiếu template sẽ được
-script bỏ qua và báo lỗi rõ ràng.
+- Đặt Docker Compose Location là `/docker-compose.coolify.yml`.
 
-Tạo API token trong web (User settings → API tokens, một token
-riêng cho script, có hạn dùng, quyền tối thiểu). Script
-`provision.py` đọc token từ file `secrets/zabbix_api_token`
-— file này không có trong git và không có trên host Coolify
-theo mặc định, nên cần tạo file đó trong thư mục repo đã clone
-của app trên host (dùng Terminal của Coolify trên server
-`localhost`, tìm thư mục app rồi tạo file), hoặc chạy script
-từ máy khác có checkout repo và trỏ `ZABBIX_URL` về domain
-Zabbix. Cách nào cũng được, miễn token không commit vào git
-và không dán vào log.
+- Không dùng file `/docker-compose.yml` ở đây. File đó là bản CLI, dùng secrets dạng file và publish 443, deploy qua Coolify sẽ lỗi.
+
+- Lưu cấu hình. Chưa bấm Deploy.
+
+## Đặt Compose deployment là Raw
+
+- Mở app vừa tạo rồi vào Advanced rồi vào Docker compose.
+
+- Chọn Compose deployment là Raw.
+
+- Bước này là bắt buộc. Ở chế độ mặc định Coolify sẽ tự sửa ports và networks trong file Compose.
+
+- Ở chế độ Raw thì file `docker-compose.coolify.yml` được áp dụng gần như nguyên vẹn.
+
+- Chế độ Raw giữ đúng publish 10051 và 162/udp.
+
+- Chế độ Raw giữ đúng ba mạng `zbx-backend`, `zbx-front` và `zbx-lan`.
+
+## Nhập biến môi trường
+
+- Mở app rồi vào Environment Variables.
+
+- Nhập từng biến dưới đây trong giao diện Coolify.
+
+- Không ghi giá trị thật vào tài liệu hay vào git.
+
+- Đánh dấu biến mật khẩu là Secret theo giao diện Coolify đang hiện.
+
+- Đặt POSTGRES_USER là `zabbix`. Biến này không bắt buộc vì mặc định đã là `zabbix`.
+
+- Đặt POSTGRES_DB là `zabbix`. Biến này không bắt buộc vì mặc định đã là `zabbix`.
+
+- Đặt POSTGRES_PASSWORD bằng mật khẩu mạnh tự sinh. Biến này là bắt buộc và không có giá trị mặc định.
+
+- Đánh dấu POSTGRES_PASSWORD là Secret.
+
+- Compose sẽ lỗi rõ ràng khi chưa đặt POSTGRES_PASSWORD, thay vì chạy với mật khẩu rỗng.
+
+- Đổi mật khẩu sau này thì đổi ở đây rồi Redeploy.
+
+- Đặt SYSLOG_NG_HOST bằng IP hoặc hostname thật của syslog-ng. Biến này là bắt buộc.
+
+- Không tự đặt một IP cho có ở SYSLOG_NG_HOST. Để trống thì trap-shipper trỏ tới hostname `syslog-ng` và sẽ không gửi được.
+
+- Đặt SYSLOG_NG_PORT là `601`. Biến này không bắt buộc vì mặc định đã là `601`.
+
+- Đặt COMPOSE_PROJECT_NAME là `vtc-zabbix`. Biến này không bắt buộc.
+
+- Tên này tách project Compose riêng khỏi `vtc-log`.
+
+- Cứ để Coolify quyết nếu Coolify tự ghi đè tên project. Không cần sửa.
+
+- Đặt ZABBIX_URL bằng URL web hoặc API của Zabbix. Biến này chỉ dùng cho script, không dùng cho Compose.
+
+- Điền ZABBIX_URL sau khi có domain ở bước gán domain cũng được.
+
+- Giữ ZABBIX_API_TOKEN_FILE ở giá trị mặc định là `secrets/zabbix_api_token`.
+
+- Không điền token vào biến này. Script đọc token từ file.
+
+- Không nhập token bot Telegram và chat ID ở đây. Hai thứ này là secret macro của media type Telegram, cấu hình trong web Zabbix.
+
+- Không để token Telegram trong Environment Variables và không để trong git.
+
+- Không nhập community SNMP ở đây. Community là secret macro `{$SNMP_COMMUNITY}` trong Zabbix, đặt ở cấp host bằng API khi provision.
+
+- Không để community trong template, CSV hay Environment Variables.
+
+- Không nhập PSK proxy Khánh Hòa ở GĐA. PSK chỉ dùng khi chạy `docker-compose.proxy.yml` ở phase cuối.
+
+## Gán domain cho web Zabbix
+
+- Mở app rồi vào Domains rồi chọn Add domain.
+
+- Chọn Service là `zabbix-web`.
+
+- Điền domain thật của Dũng. Ví dụ dưới đây chỉ là ví dụ, điền domain thật thay cho ví dụ.
+
+```text
+zbx.vtctech.xyz
+```
+
+- Đặt Internal port là `8443`.
+
+- Cổng 8443 là cổng HTTPS trong container của image `zabbix-web-nginx-pgsql`.
+
+- Service này không publish cổng ra host. Coolify route từ proxy của nó tới 8443.
+
+- Bật Force HTTPS.
+
+- Coolify terminate TLS ở proxy của nó rồi mới route tới 8443.
+
+- Chứng chỉ trong `./ssl/ssl.crt` và `./ssl/ssl.key` vẫn cần cho nginx trong container nghe 8443.
+
+- Image tự sinh cert tự ký khi chưa có cert nội bộ. Chỉ dùng cert đó để chạy thử, không dùng cho vận hành thật.
+
+- Không gán domain cho các service khác.
+
+- Trap UDP 162 và server 10051 không đi qua proxy hoặc domain của Coolify. Hai cổng này đi thẳng host port đã publish trong file Compose.
+
+## Deploy
+
+- Chưa bật Auto Deploy. Deploy tay lần đầu, kiểm tra đạt rồi mới bật.
+
+- Bấm Deploy trong app.
+
+- Mở Deployment Logs và đợi hoàn tất.
+
+- Lỗi `POSTGRES_PASSWORD must be set` nghĩa là chưa đặt POSTGRES_PASSWORD. Quay lại bước nhập biến môi trường rồi Deploy lại.
+
+- Lỗi trùng cổng 443 nghĩa là chưa chọn đúng file hoặc chưa chọn chế độ Raw. Kiểm tra lại file `docker-compose.coolify.yml` và chế độ Raw. File này không publish 443.
+
+- Container `zbx-postgres` unhealthy thì xem log của nó trước. Đừng restart cả stack vội.
+
+- Kiểm tra trong Coolify rằng app báo Running.
+
+- Kiểm tra rằng các container `zbx-postgres`, `zbx-server`, `zbx-web`, `zbx-snmptraps`, `zbx-agent2` và `zbx-trap-shipper` đều đang chạy.
+
+- Kiểm tra bằng Terminal của Coolify trên server `localhost` bằng lệnh dưới đây.
+
+```sh
+docker ps --format '{{.Names}} {{.Status}}'
+```
+
+## Đăng nhập lần đầu
+
+- Mở domain đã gán ở bước gán domain. Chỉ mở từ mạng quản trị `10.0.9.0/24` hoặc VPN.
+
+- Đăng nhập bằng tài khoản `Admin` và mật khẩu `zabbix`.
+
+- Đổi mật khẩu Admin ngay.
+
+- Tạo tài khoản quản trị riêng rồi vô hiệu hóa tài khoản `Admin` mặc định.
+
+- Tắt tài khoản `guest`.
+
+- Bật 2FA dạng TOTP cho mọi tài khoản.
+
+- Zabbix tự tạo schema lần đầu chạy.
+
+- Chạy script TimescaleDB của Zabbix để bật nén. Script này là `postgresql/timescaledb/schema.sql`.
+
+- Đặt chính sách nén sau 7 ngày.
+
+- Đặt Housekeeping trong web. History là 30 ngày, Trends là 2 năm, sự kiện là 1 năm.
+
+- Kiểm tra dung lượng DB sau 7 ngày chạy thật thay vì tin mặc định.
+
+## Telegram
+
+- Tạo bot riêng cho Zabbix.
+
+- Cấu hình media type Telegram trong web Zabbix bằng token và chat ID dạng secret macro.
+
+- Gửi tin thử tay và xác nhận nhóm KTCN nhận được tin có tiền tố `[ZBX]`.
+
+## Provision host GĐA
+
+- GĐA chỉ provision FortiGate và switch đã có template có sẵn.
+
+- Các template VTC làm ở GĐB và GĐC. Host thiếu template sẽ được script bỏ qua và báo lỗi rõ ràng.
+
+- Tạo API token trong web Zabbix. Vào User settings rồi vào API tokens.
+
+- Tạo một token riêng cho script, có hạn dùng và quyền tối thiểu.
+
+- Script `provision.py` đọc token từ file `secrets/zabbix_api_token`.
+
+- File này không có trong git và không có sẵn trên host Coolify theo mặc định.
+
+- Tạo file đó trong thư mục repo đã clone của app trên host bằng Terminal của Coolify trên server `localhost`.
+
+- Tìm thư mục app trước khi tạo file. Hoặc chạy script từ máy khác có checkout repo và trỏ `ZABBIX_URL` về domain Zabbix.
+
+- Cách nào cũng được, miễn token không commit vào git và không dán vào log.
+
+- Chạy các lệnh dưới đây để provision.
 
 ```sh
 printf '<token>' > secrets/zabbix_api_token
@@ -187,66 +245,101 @@ python3 scripts/provision.py --dry-run
 python3 scripts/provision.py
 ```
 
-## 9. Kiểm tra đầy đủ và bật Auto Deploy
+## Kiểm tra đầy đủ và bật Auto Deploy
 
-Chạy kiểm tra (từ máy có checkout repo, hoặc Terminal trên host):
+- Chạy kiểm tra từ máy có checkout repo hoặc Terminal trên host.
 
 ```sh
 python3 scripts/verify-zbx.py --only-local
 python3 scripts/verify-zbx.py
 ```
 
-Kiểm tra tay GĐA: băng thông `wan1` của FortiGate hiện đúng
-(khoảng 73 Mbps ra như net-poll đã đo); rút một cổng thử trên
-switch → Telegram trong 2 phút (trigger Disaster/High dùng cửa
-sổ ngắn, chỉ Average/Warning dùng cửa sổ 2–3 phút — xem P0-2
-trong README).
+- Kiểm tra tay GĐA bằng băng thông `wan1` của FortiGate. Băng thông phải hiện đúng khoảng 73 Mbps ra như net-poll đã đo.
 
-Khi tất cả đạt thì mới bật **Auto Deploy** trong app Coolify.
-Lưu ý: Auto Deploy sẽ redeploy mỗi lần push lên `main` — đừng
-push thử lên `main` khi chưa muốn redeploy.
+- Rút một cổng thử trên switch rồi kiểm tra Telegram. Tin phải về trong 2 phút.
 
-## 10. Sao lưu
+- Trigger Disaster và High dùng cửa sổ ngắn. Chỉ Average và Warning dùng cửa sổ 2 đến 3 phút.
 
-Đặt `pg_dump` hằng ngày sang NAS ở chế độ chỉ ghi thêm, kèm
-kho git cấu hình; thử khôi phục mỗi quý.
+- Bật Auto Deploy trong app Coolify chỉ khi tất cả đã đạt.
 
-## MIB và chứng chỉ — đưa lên host sau deploy
+- Auto Deploy sẽ redeploy mỗi lần push lên `main`. Đừng push thử lên `main` khi chưa muốn redeploy.
 
-Thư mục `./mibs` và `./ssl` trong repo chỉ có README (MIB của
-hãng và cert không commit vào git). Sau lần deploy đầu, đưa MIB
-vào `./mibs` và cert vào `./ssl/ssl.crt` + `./ssl/ssl.key` trong
-thư mục repo đã clone của app trên host (dùng Terminal của
-Coolify hoặc `docker cp` / scp tới đúng thư mục đó), rồi
-Redeploy app để container nhận volume mới. **Đường dẫn thư mục
-app đã clone trên host phụ thuộc vào Coolify (thường dưới
-`/data/coolify/applications/<id-app>/...`) — kiểm tra bằng
-Terminal trên server trước khi copy, đừng đoán đường dẫn.**
-Nếu chưa có MIB/cert thì stack vẫn chạy được để thử (web dùng
-cert tự ký của image, trap hiện OID số thay vì tên) — bổ sung
-sau ở GĐB, không chặn GĐA.
+## Sao lưu
 
-## Luật FortiGate cần có (khai báo cụ thể theo IP, không any-any)
+- Đặt `pg_dump` hằng ngày sang NAS ở chế độ chỉ ghi thêm.
 
-- zbx-hn-01 → các dải thiết bị: UDP 161 (SNMP), ICMP, TCP 10050
-  (agent), các cổng dịch vụ cần kiểm tra (1433, HTTPS encoder...).
-- Thiết bị → zbx-hn-01: UDP 162 (trap). Proxy Khánh Hòa →
-  zbx-hn-01: TCP 10051.
-- zbx-hn-01 → `api.telegram.org:443` (duy nhất ra Internet).
-- Người dùng (10.0.9.0/24, VPN) → zbx-hn-01: TCP 443 (qua
-  domain/proxy Coolify).
-- **Dải `192.169.30.0/24` (Encoder, MSSQL) là dải public dùng
-  nội bộ (đã chốt đúng ngày 23/12/2026): KHÔNG route/NAT ra
-  Internet, KHÔNG sửa thành `192.168.30.x`.**
+- Kèm kho git cấu hình theo bản sao lưu.
 
-## Những gì KHÔNG làm qua Coolify
+- Thử khôi phục mỗi quý.
 
-- **Không** dùng Coolify để quản lý stack `vtc-log` — đó là app
-  riêng, đã chạy rồi, đừng động vào.
-- **Không** bấm prune/clean trong Coolify khi stack này đang
-  chạy — có thể dọn volume/network của Compose ngoài Coolify.
-- **Không** để Coolify tự restart Docker hoặc update Docker mà
-  không báo trước — stack Zabbix sẽ dừng theo.
-- **Không** deploy bản proxy Khánh Hòa (`docker-compose.proxy.yml`)
-  qua Coolify ở GĐA — proxy làm ở phase cuối, trên máy riêng tại
-  trạm, sau nghiệm thu Hà Nội.
+## Đưa MIB và chứng chỉ lên host
+
+- Thư mục `./mibs` và `./ssl` trong repo chỉ có README.
+
+- MIB của hãng và cert không commit vào git.
+
+- Sau lần deploy đầu, đưa MIB vào `./mibs`.
+
+- Đưa cert vào `./ssl/ssl.crt` và `./ssl/ssl.key` trong thư mục repo đã clone của app trên host.
+
+- Dùng Terminal của Coolify hoặc `docker cp` hoặc scp tới đúng thư mục đó.
+
+- Redeploy app để container nhận volume mới.
+
+- Đường dẫn thư mục app đã clone trên host phụ thuộc vào Coolify.
+
+- Kiểm tra bằng Terminal trên server trước khi copy. Đừng đoán đường dẫn.
+
+- Stack vẫn chạy được để thử khi chưa có MIB hoặc cert.
+
+- Web dùng cert tự ký của image khi chưa có cert.
+
+- Trap hiện OID số thay vì tên khi chưa có MIB.
+
+- Bổ sung MIB và cert sau ở GĐB. Hai thứ này không chặn GĐA.
+
+## Luật FortiGate
+
+- Khai báo luật cụ thể theo IP. Không dùng any-any.
+
+- Cho zbx-hn-01 đi tới các dải thiết bị bằng UDP 161, ICMP, TCP 10050 và các cổng dịch vụ cần kiểm tra.
+
+- Cho thiết bị đi tới zbx-hn-01 bằng UDP 162.
+
+- Cho proxy Khánh Hòa đi tới zbx-hn-01 bằng TCP 10051.
+
+- Cho zbx-hn-01 đi tới `api.telegram.org` bằng cổng 443. Đây là đường duy nhất ra Internet.
+
+- Cho người dùng đi tới zbx-hn-01 bằng TCP 443 qua domain và proxy Coolify.
+
+- Dải `192.169.30.0/24` là dải public dùng nội bộ. Dải này đã chốt đúng ngày 23/12/2026.
+
+- Không route hoặc NAT dải `192.169.30.0/24` ra Internet.
+
+- Không sửa dải này thành `192.168.30.x`.
+
+## Những gì không làm qua Coolify
+
+- Không dùng Coolify để quản lý stack `vtc-log`. Đó là app riêng, đã chạy rồi, đừng động vào.
+
+- Không bấm prune hoặc clean trong Coolify khi stack này đang chạy. Thao tác đó có thể dọn volume hoặc network của Compose ngoài Coolify.
+
+- Không để Coolify tự restart Docker hoặc update Docker mà không báo trước. Stack Zabbix sẽ dừng theo.
+
+- Không deploy bản proxy Khánh Hòa qua Coolify ở GĐA. File đó là `docker-compose.proxy.yml`.
+
+- Proxy làm ở phase cuối, trên máy riêng tại trạm, sau nghiệm thu Hà Nội.
+
+## Khôi phục khi lỗi
+
+- Lỗi đăng nhập web thì kiểm tra lại domain, internal port 8443 và Force HTTPS.
+
+- Lỗi trùng cổng thì kiểm tra lại file Compose và chế độ Raw.
+
+- Lỗi mật khẩu DB thì kiểm tra lại biến POSTGRES_PASSWORD trong Environment Variables.
+
+- Lỗi trap hiện OID số thì đưa MIB vào `./mibs` rồi Redeploy.
+
+- Lỗi không có tin Telegram thì kiểm tra lại token và chat ID dạng secret macro trong web Zabbix.
+
+- Sau một thay đổi lỗi hoặc hết thời gian, kiểm tra trạng thái hiện tại bằng lệnh đọc trước khi thử lại. Lần thử đầu có thể đã hoàn tất.
