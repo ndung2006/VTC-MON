@@ -1,0 +1,74 @@
+host,ip,site,zone,role,pair,criticality,template,proxy,notes
+zbx-hn-01,,HN,maychu,main,,3,Template Linux by Zabbix agent,,May giam sat; agent 2 tu giam sat; KTCN dien IP quan tri
+proview-7100-hn,192.168.20.72,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
+mux-prostream-9100-main,,HN,headend,main,mux-hn,1,VTC Harmonic ProStream by SNMP,,KTCN dien IP; cap 1+1
+mux-prostream-9100-backup,,HN,headend,backup,mux-hn,1,VTC Harmonic ProStream by SNMP,,KTCN dien IP; cap 1+1
+encoder-x2-01,192.169.30.101,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-02,192.169.30.102,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-03,192.169.30.103,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-04,192.169.30.104,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-05,192.169.30.105,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-06,192.169.30.106,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-07,192.169.30.107,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-08,192.169.30.108,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-09,192.169.30.109,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-10,192.169.30.110,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-11,192.169.30.111,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-12,192.169.30.112,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+encoder-x2-13,192.169.30.113,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
+nmx-main,,HN,headend,main,nmx-hn,1,VTC Windows legacy by ICMP+TCP,,Windows Server 2012 - agent 1 only (khong agent 2); KTCN dien IP
+nmx-backup,,HN,headend,backup,nmx-hn,1,VTC Windows legacy by ICMP+TCP,,Windows Server 2012 - agent 1 only; KTCN dien IP
+ca-irdeto,,HN,ca,main,,1,VTC CA Server,,KTCN dien IP; agent 2 chi neu OS >= 2016; cong ECMG/EMMG chua co
+ca-vicas,,HN,ca,main,,1,VTC CA Server,,KTCN dien IP; agent 2 chi neu OS >= 2016; cong ECMG/EMMG chua co
+ca-sumavision,,HN,ca,main,,1,VTC CA Server,,KTCN dien IP; agent 2 chi neu OS >= 2016; cong ECMG/EMMG chua co
+mssql-01,192.169.30.150,HN,maychu,main,mssql-hn,2,VTC Windows legacy by ICMP+TCP,,Cong 1433; agent 1 only neu OS < 2016
+mssql-02,192.169.30.151,HN,maychu,backup,mssql-hn,2,VTC Windows legacy by ICMP+TCP,,Cong 1433; agent 1 only neu OS < 2016
+psi-si-server,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP
+luu-chieu,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP; theo doi dung luong luu chieu
+nas-headend,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP
+ntp-headend,,HN,maychu,main,,2,VTC Base ICMP,,He thong dong bo thoi gian; KTCN dien IP
+probe-bridge-hn,192.168.20.59,HN,headend,main,,1,VTC Bridge Probe,,VB220 + VB272; HTTP XML chinh - SNMP trap bo sung (GDC)
+fortigate-100d,192.168.90.1,HN,mang,main,,1,FortiGate by SNMP,,SNMP v2c da thong; wan1/wan2/port16/OUTBOUND
+switch-cisco-hn-01,,HN,mang,main,,2,Cisco IOS by SNMP,,IP ".99" chua du octet - KTCN dien day du
+switch-dieu-khien-hn,,HN,mang,main,,2,Cisco IOS by SNMP,,KTCN dien IP
+switch-data-headend,,HN,mang,main,,2,Cisco IOS by SNMP,,KTCN dien IP
+dm240xr-ku-01,192.168.40.104,HN,uplink-ku,main,,1,VTC Comtech DM240 by SNMP,,Radyne-MIB - can thu (GDD)
+dm240xr-ku-02,192.168.40.105,HN,uplink-ku,main,,1,VTC Comtech DM240 by SNMP,,Radyne-MIB - can thu (GDD)
+dm240xr-ku-03,192.168.40.106,HN,uplink-ku,main,,1,VTC Comtech DM240 by SNMP,,Radyne-MIB - can thu (GDD)
+sm6620-01,192.168.40.101,HN,uplink-ku,main,,1,VTC Tandberg SM-6620 by SNMP,,MIB chua co - toi thieu ping
+sm6620-02,192.168.40.102,HN,uplink-ku,main,,1,VTC Tandberg SM-6620 by SNMP,,MIB chua co - toi thieu ping
+sm6620-03,192.168.40.103,HN,uplink-ku,main,,1,VTC Tandberg SM-6620 by SNMP,,MIB chua co - toi thieu ping
+ut4514-ku-main,,HN,uplink-ku,main,ut4514-ku,1,VTC Uplink RF by script,,KTCN dien IP; co the chi serial (GDD-2)
+ut4514-ku-backup,,HN,uplink-ku,backup,ut4514-ku,1,VTC Uplink RF by script,,KTCN dien IP; co the chi serial (GDD-2)
+twta-cpi-ku-main,,HN,uplink-ku,main,twta-ku,1,VTC Uplink RF by script,,750W 1+1; KTCN dien IP; co the chi serial (GDD-2)
+twta-cpi-ku-backup,,HN,uplink-ku,backup,twta-ku,1,VTC Uplink RF by script,,750W 1+1; KTCN dien IP; co the chi serial (GDD-2)
+upc-glowlink-01,192.168.40.120,HN,uplink-ku,main,upc-hn,2,VTC Windows legacy by ICMP+TCP,,Windows XP - chi ping + cong; khong cai agent
+upc-glowlink-02,192.168.40.121,HN,uplink-ku,backup,upc-hn,2,VTC Windows legacy by ICMP+TCP,,Windows XP - chi ping + cong; khong cai agent
+uplink-mgmt,192.168.40.100,HN,uplink-ku,main,,2,VTC Windows legacy by ICMP+TCP,,Windows Server 2003 - chi ping + cong; khong cai agent
+dm240xr-c-01,,HN,uplink-c,main,dm240xr-c,1,VTC Comtech DM240 by SNMP,,Bang C 4+1; KTCN dien IP
+dm240xr-c-02,,HN,uplink-c,main,dm240xr-c,1,VTC Comtech DM240 by SNMP,,Bang C 4+1; KTCN dien IP
+dm240xr-c-03,,HN,uplink-c,main,dm240xr-c,1,VTC Comtech DM240 by SNMP,,Bang C 4+1; KTCN dien IP
+dm240xr-c-04,,HN,uplink-c,main,dm240xr-c,1,VTC Comtech DM240 by SNMP,,Bang C 4+1; KTCN dien IP
+dm240xr-c-05,,HN,uplink-c,backup,dm240xr-c,1,VTC Comtech DM240 by SNMP,,Bang C 4+1 (may du phong); KTCN dien IP
+sspa-c,,HN,uplink-c,main,,1,VTC Uplink RF by script,,Bang C; KTCN dien IP
+lnb-c,,HN,uplink-c,main,,1,VTC Uplink RF by script,,Bang C; KTCN dien IP
+ups-headend,,HN,phutro,main,,3,Template SNMP UPS,,Chi neu co card SNMP; KTCN dien IP
+dieu-hoa-phong-may,,HN,phutro,main,,3,VTC Base ICMP,,Cam bien nhiet do phong may; KTCN dien IP
+proview-7100-kh-01,,KH,tram-kh,main,,1,VTC Harmonic ProView 7100 by SNMP,zbx-kh-01,KTCN dien IP
+proview-7100-kh-02,,KH,tram-kh,backup,,1,VTC Harmonic ProView 7100 by SNMP,zbx-kh-01,KTCN dien IP
+dm-kh-01,,KH,tram-kh,main,,1,VTC Comtech DM240 by SNMP,zbx-kh-01,KTCN dien IP
+dm-kh-02,,KH,tram-kh,main,,1,VTC Comtech DM240 by SNMP,zbx-kh-01,KTCN dien IP
+dm-kh-03,,KH,tram-kh,main,,1,VTC Comtech DM240 by SNMP,zbx-kh-01,KTCN dien IP
+dm-kh-04,,KH,tram-kh,main,,1,VTC Comtech DM240 by SNMP,zbx-kh-01,KTCN dien IP
+upconverter-kh-01,,KH,tram-kh,main,,1,VTC Uplink RF by script,zbx-kh-01,KTCN dien IP; co the chi serial
+upconverter-kh-02,,KH,tram-kh,main,,1,VTC Uplink RF by script,zbx-kh-01,KTCN dien IP; co the chi serial
+upconverter-kh-03,,KH,tram-kh,main,,1,VTC Uplink RF by script,zbx-kh-01,KTCN dien IP; co the chi serial
+upconverter-kh-04,,KH,tram-kh,main,,1,VTC Uplink RF by script,zbx-kh-01,KTCN dien IP; co the chi serial
+twt-kh-main,,KH,tram-kh,main,twt-kh,1,VTC Uplink RF by script,zbx-kh-01,TWT 1/25 kW 1:1; KTCN dien IP
+twt-kh-backup,,KH,tram-kh,backup,twt-kh,1,VTC Uplink RF by script,zbx-kh-01,TWT 1/25 kW 1:1; KTCN dien IP
+cpi-kh-01,,KH,tram-kh,main,cpi-kh,1,VTC Uplink RF by script,zbx-kh-01,CPI 750W; KTCN dien IP
+cpi-kh-02,,KH,tram-kh,backup,cpi-kh,1,VTC Uplink RF by script,zbx-kh-01,CPI 750W; KTCN dien IP
+acu-kh,,KH,tram-kh,main,,1,VTC Uplink RF by script,zbx-kh-01,ACU anten NWIEE + tracking receiver; KTCN dien IP
+switch-2960x-kh,,KH,tram-kh,main,,2,Cisco IOS by SNMP,zbx-kh-01,KTCN dien IP
+control-pc-kh,,KH,tram-kh,main,,2,VTC Base ICMP,zbx-kh-01,May tinh dieu khien; KTCN dien IP
+kenh-quang-hn-kh,,KH,tram-kh,main,,1,VTC Base ICMP,zbx-kh-01,Host ao do kenh quang HN-KH (ping qua proxy); IP dau xa do KTCN dien

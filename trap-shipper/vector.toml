@@ -1,0 +1,60 @@
+# VTC-MON — trap-shipper (Vector) — GĐA
+#
+# Nhiệm vụ: đọc file snmptraps.log (do container zabbix-snmptraps
+# ghi) và gửi MỘT bản sang syslog-ng của hệ thống log (Wazuh).
+# Zabbix vẫn nhận trap qua volume chia sẻ — thiết bị chỉ gửi trap
+# tới MỘT nơi.
+#
+# Chống mất / trùng trap (P1-6):
+# - Vector file source lưu CHECKPOINT (vị trí đã đọc) trong data_dir
+#   (/var/lib/vector, mount ./data/vector). Restart container thì
+#   đọc tiếp từ checkpoint, KHÔNG đọc lại từ đầu.
+# - fingerprinting device_and_inode: file bị rotate (inode đổi) thì
+#   Vector nhận ra file mới và đọc tiếp, không mất dòng đang đọc dở.
+# - read_from = "end": lần chạy ĐẦU TIÊN chỉ đọc dòng mới từ lúc
+#   chạy, không gửi lại toàn bộ lịch sử trap cũ.
+# - Nếu checkpoint bị mất (xóa ./data/vector), Vector đọc từ cuối
+#   file — trap trong lúc mất checkpoint có thể thiếu ở phía log,
+#   nhưng Zabbix vẫn có đủ qua volume chia sẻ. Vì vậy KHÔNG xóa
+#   ./data/vector trừ khi chấp nhận mất một phần bản log.
+#
+# TLS: sink dưới đây đang gửi TCP KHÔNG mã hóa. Đây là cấu hình
+# GĐA để chạy được ngay trong mạng quản trị. TRƯỚC GO-LIVE phải
+# bật TLS: bỏ comment khối [sinks.syslog_ng.tls], đưa CA của
+# syslog-ng vào trap-shipper/ca.crt (file này gitignore), và
+# mount nó trong docker-compose.yml. verify-zbx.py sẽ cảnh báo
+# chừng nào TLS còn tắt.
+
+data_dir = "/var/lib/vector"
+
+[sources.trap_file]
+type = "file"
+include = ["/var/lib/zabbix/snmptraps/snmptraps.log"]
+read_from = "end"
+ignore_older_secs = 86400
+
+[sources.trap_file.fingerprinting]
+strategy = "device_and_inode"
+
+[transforms.add_source]
+type = "remap"
+inputs = ["trap_file"]
+# Giữ nguyên dòng trap (trong đó đã có IP nguồn của thiết bị),
+# chỉ gắn thêm nguồn để phía log phân biệt với trap từ nơi khác.
+source = """
+.host = "zbx-hn-01"
+.zabbix_source = "snmptraps"
+"""
+
+[sinks.syslog_ng]
+type = "socket"
+inputs = ["add_source"]
+mode = "tcp"
+address = "${SYSLOG_NG_HOST}:${SYSLOG_NG_PORT}"
+encoding.codec = "text"
+
+# BẬT TRƯỚC GO-LIVE (xem ghi chú TLS ở đầu file):
+# [sinks.syslog_ng.tls]
+# enabled = true
+# verify_certificate = true
+# ca_file = "/etc/vector/ca.crt"

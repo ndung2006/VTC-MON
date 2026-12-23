@@ -1,0 +1,316 @@
+# VTC-MON — GĐA: Zabbix server tại Hà Nội (zbx-hn-01)
+#
+# CẶP PHIÊN BẢN ĐÃ GHIM (xem README.md § "Phiên bản đã chốt"):
+#   Zabbix          7.0.33  (bản vá LTS mới nhất lúc kiểm tra, 21/12/2026)
+#   PostgreSQL      16      (theo image TimescaleDB)
+#   TimescaleDB     2.30.0  (hỗ trợ từ Zabbix 7.0.32, nằm trong khoảng
+#                            2.13.0–2.32.X mà Zabbix 7.0.33 hỗ trợ)
+#   KHÔNG dùng tag latest. KHÔNG dùng AllowUnsupportedDBVersions
+#   (ZBX_ALLOWUNSUPPORTEDDBVERSIONS=0). Nâng một thành phần thì tra
+#   lại bảng tương thích của Zabbix rồi mới nâng thành phần còn lại.
+#
+# SỬA QUAN TRỌNG SO VỚI BẢN THIẾT KẾ GỐC (P0, xem docs/kiem-tra-...):
+#   Mạng zbx-backend để internal:true CHỈ nối postgres ↔ server ↔ web.
+#   Một mình nó KHÔNG đủ: server còn phải đi ra dải thiết bị (SNMP/
+#   ICMP/TCP) và ra api.telegram.org. Vì vậy server gắn thêm mạng
+#   zbx-lan (bridge thường, đi ra LAN/Internet qua host). Web gắn
+#   backend + front. Không service nào khác được gắn zbx-lan.
+#
+# Chạy trên zbx-hn-01, Ubuntu Server 24.04, project Compose riêng
+# "vtc-zabbix", tách khỏi project vtc-log (chạy chung máy log).
+#   cp .env.example .env   # rồi điền secrets/ (xem secrets/README.md)
+#   docker compose up -d
+#   python3 scripts/verify-zbx.py --only-local   # kiểm tra trước deploy
+#   python3 scripts/verify-zbx.py                # kiểm tra sau khi chạy
+
+name: vtc-zabbix
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    # TimescaleDB Community Edition (có nén). Tag 2.30.0-pg16 =
+    # TimescaleDB 2.30.0 trên PostgreSQL 16.
+    image: timescale/timescaledb:2.30.0-pg16
+    container_name: zbx-postgres
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
+      # Zabbix 7.0 + TimescaleDB: bật nén khi chạy script schema của
+      # Zabbix (postgresql/timescaledb/schema.sql). Chính sách nén
+      # (sau 7 ngày) cấu hình ở bước dựng DB, xem README § "Cơ sở dữ
+      # liệu" — KHÔNG tự bật chỉ nhờ image.
+      - -c
+      - max_connections=125
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - work_mem=16MB
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zabbix}
+      POSTGRES_DB: ${POSTGRES_DB:-zabbix}
+      # Mật khẩu qua file bí mật, không để trong .env hay compose.
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - ./data/pg:/var/lib/postgresql/data
+    networks:
+      - zbx-backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix -d zabbix"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4G
+        reservations:
+          cpus: "1.0"
+          memory: 2G
+    logging: *default-logging
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:ubuntu-7.0.33
+    container_name: zbx-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_SERVER_HOST: postgres
+      DB_SERVER_PORT: "5432"
+      POSTGRES_USER_FILE: /run/secrets/db_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: ${POSTGRES_DB:-zabbix}
+      # KHÔNG cho phép DB không được hỗ trợ — nếu cặp phiên bản lệch,
+      # server phải lỗi rõ ràng thay vì chạy với cờ này.
+      ZBX_ALLOWUNSUPPORTEDDBVERSIONS: "0"
+      ZBX_ENABLE_SNMP_TRAPS: "true"
+      # --- Hiệu năng khởi điểm, cho khoảng 100–200 thiết bị ---
+      # P0-5: chỉ item SNMP viết theo cú pháp MỚI walk[OID]/get[OID]
+      # mới đi qua SNMPPollers (bất đồng bộ). Item SNMP dùng OID kiểu
+      # cũ vẫn đi qua poller đồng bộ StartPollers. Vì vậy template
+      # mới (GĐB trở đi) BẮT BUỘC dùng walk[]/get[], không dùng OID cũ.
+      # Item HTTP agent (probe Bridge, GĐC) đi qua HTTPAgentPollers.
+      ZBX_STARTPOLLERS: "10"
+      ZBX_STARTSNMPPOLLERS: "10"
+      ZBX_STARTAGENTPOLLERS: "5"
+      ZBX_STARTHTTPAgentPollers: "5"
+      ZBX_MAXCONCURRENTCHECKSPERPOLLER: "100"
+      ZBX_STARTPINGERS: "5"
+      ZBX_CACHESIZE: 256M
+      ZBX_HISTORYCACHESIZE: 128M
+      ZBX_HISTORYINDEXCACHESIZE: 32M
+      ZBX_TRENDCACHESIZE: 64M
+      ZBX_VALUECACHESIZE: 128M
+      # Lịch sử: History 30 ngày, Trends 2 năm, sự kiện 1 năm —
+      # đặt trong Housekeeping của Zabbix sau khi dựng (xem README),
+      # không đặt bằng biến môi trường ở đây.
+    secrets:
+      - db_user
+      - db_password
+    volumes:
+      # Volume chia sẻ với zabbix-snmptraps: file snmptraps.log.
+      - zbx-snmptraps:/var/lib/zabbix/snmptraps
+      # MIB đặt ở ./mibs (không commit MIB của hãng vào git).
+      - ./mibs:/var/lib/zabbix/mibs:ro
+      - ./externalscripts:/usr/lib/zabbix/externalscripts:ro
+      - ./alertscripts:/usr/lib/zabbix/alertscripts:ro
+    networks:
+      - zbx-backend
+      - zbx-lan
+    ports:
+      # Chỉ mở cho proxy Khánh Hòa, agent và zabbix_sender trong
+      # mạng quản trị/VPN. Chặn ở FortiGate/host firewall, KHÔNG
+      # mở ra Internet.
+      - "10051:10051"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x zabbix_server >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 1G
+    logging: *default-logging
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:ubuntu-7.0.33
+    container_name: zbx-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      zabbix-server:
+        condition: service_healthy
+    environment:
+      DB_SERVER_HOST: postgres
+      DB_SERVER_PORT: "5432"
+      POSTGRES_USER_FILE: /run/secrets/db_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: ${POSTGRES_DB:-zabbix}
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_SERVER_PORT: "10051"
+      PHP_TZ: Asia/Ho_Chi_Minh
+    secrets:
+      - db_user
+      - db_password
+    volumes:
+      # Chứng chỉ HTTPS nội bộ: ./ssl/ssl.crt + ./ssl/ssl.key
+      # (tự ký nội bộ hoặc CA nội bộ; xem secrets/README.md).
+      # Nếu chưa có cert, image tự sinh cert tự ký để chạy thử —
+      # KHÔNG dùng cert tự sinh đó cho vận hành thật.
+      - ./ssl:/etc/ssl/nginx:ro
+    networks:
+      - zbx-backend
+      - zbx-front
+    ports:
+      # HTTPS duy nhất. Chỉ mở cho 10.0.9.0/24 và VPN (luật
+      # FortiGate/host firewall, không cấu hình trong file này).
+      - "443:8443"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+    logging: *default-logging
+
+  zabbix-snmptraps:
+    image: zabbix/zabbix-snmptraps:ubuntu-7.0.33
+    container_name: zbx-snmptraps
+    restart: unless-stopped
+    volumes:
+      - zbx-snmptraps:/var/lib/zabbix/snmptraps
+      - ./mibs:/var/lib/zabbix/mibs:ro
+      - ./mibs:/usr/share/snmp/mibs:ro
+    networks:
+      - zbx-backend
+    ports:
+      # Trap UDP 162 ngoài host -> 1162 trong container (cổng
+      # trap mặc định của image zabbix-snmptraps).
+      - "162:1162/udp"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x snmptrapd >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256M
+        reservations:
+          cpus: "0.1"
+          memory: 128M
+    logging: *default-logging
+
+  zabbix-agent2:
+    # Tự giám sát máy zbx-hn-01. KHÔNG cài agent lên máy phát sóng.
+    image: zabbix/zabbix-agent2:ubuntu-7.0.33
+    container_name: zbx-agent2
+    restart: unless-stopped
+    depends_on:
+      zabbix-server:
+        condition: service_started
+    environment:
+      ZBX_HOSTNAME: zbx-hn-01
+      ZBX_SERVER_HOST: zabbix-server
+      # Chỉ đọc, không điều khiển: cấm remote command.
+      ZBX_ALLOWREMOTECOMMANDS: "0"
+      ZBX_DENYKEY: "system.run[*]"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      # Docker socket chỉ đọc, chỉ để plugin Docker của agent 2
+      # tự giám sát container trên máy này. Nếu không cần thì bỏ
+      # volume này đi — agent vẫn chạy bình thường.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - zbx-backend
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x zabbix_agent2 >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256M
+        reservations:
+          cpus: "0.1"
+          memory: 128M
+    logging: *default-logging
+
+  trap-shipper:
+    # Vector: đọc file trap và gửi MỘT bản sang syslog-ng của hệ
+    # thống log (Wazuh). Zabbix vẫn nhận trap qua volume chia sẻ —
+    # thiết bị chỉ gửi trap tới MỘT nơi (zbx-snmptraps).
+    # Cơ chế chống mất/trùng trap (P1-6): Vector file source lưu
+    # checkpoint (vị trí đã đọc) trong /var/lib/vector và nhận
+    # diện file bằng device+inode, nên restart không đọc lại từ
+    # đầu, rotate file không mất dòng đang đọc dở. Xem
+    # trap-shipper/README.md và trap-shipper/vector.toml.
+    image: timberio/vector:0.44.0-debian
+    container_name: zbx-trap-shipper
+    restart: unless-stopped
+    depends_on:
+      zabbix-snmptraps:
+        condition: service_started
+    environment:
+      SYSLOG_NG_HOST: ${SYSLOG_NG_HOST:-syslog-ng}
+      SYSLOG_NG_PORT: ${SYSLOG_NG_PORT:-601}
+    volumes:
+      - zbx-snmptraps:/var/lib/zabbix/snmptraps:ro
+      - ./trap-shipper/vector.toml:/etc/vector/vector.toml:ro
+      - ./data/vector:/var/lib/vector
+    networks:
+      # Chỉ mạng này được đi ra ngoài (tới syslog-ng). Không có
+      # cổng publish. TLS tới syslog-ng: xem ghi chú trong
+      # vector.toml — BẬT TLS trước go-live.
+      - zbx-lan
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256M
+        reservations:
+          cpus: "0.1"
+          memory: 128M
+    logging: *default-logging
+
+networks:
+  zbx-backend:
+    internal: true
+  zbx-front:
+  zbx-lan:
+
+volumes:
+  zbx-snmptraps:
+
+secrets:
+  db_user:
+    file: ./secrets/db_user
+  db_password:
+    file: ./secrets/db_password

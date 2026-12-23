@@ -1,0 +1,31 @@
+# VTC-MON — những thứ không commit
+# Bí mật và dữ liệu chạy: chỉ giữ .env.example và secrets/README.md.
+
+# Biến môi trường thật (chỉ giữ .env.example)
+.env
+*.env
+
+# Bí mật (chỉ giữ secrets/README.md)
+secrets/*
+!secrets/README.md
+
+# Dữ liệu chạy của Docker Compose
+data/
+
+# Chứng chỉ HTTPS (chỉ giữ ssl/README.md)
+ssl/*
+!ssl/README.md
+
+# MIB của hãng (bản quyền / chỉ dùng nội bộ; chỉ giữ mibs/README.md)
+mibs/*
+!mibs/README.md
+
+# CA cho trap-shipper TLS (xem trap-shipper/README.md)
+trap-shipper/ca.crt
+
+# Log và file tạm
+*.log
+__pycache__/
+*.pyc
+.DS_Store
+*.swp

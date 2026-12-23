@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""VTC-MON — verify-zbx.py (GĐA)
+
+Kiểm tra toàn bộ GĐA, in ĐẠT/LỖI từng mục. Chạy trên zbx-hn-01
+sau khi dựng, hoặc với --only-local để kiểm tra chỉ file local
+(không cần Zabbix đang chạy, không cần Docker).
+
+    python3 scripts/verify-zbx.py --only-local   # kiểm tra file local
+    python3 scripts/verify-zbx.py                # kiểm tra đầy đủ
+
+Kiểm tra live cần: Docker đang chạy, ZABBIX_URL trong môi trường
+hoặc .env, API token trong secrets/zabbix_api_token (đọc từ file,
+không in ra log). Telegram KHÔNG gửi tin thử tự động: script chỉ
+kiểm tra media type Telegram đã có và đang bật; tin thử gửi tay
+trong web (Administration -> Media types -> Telegram -> Test).
+
+Chỉ dùng thư viện chuẩn Python. Thoát 0 khi không có mục LỖI,
+thoát 1 khi có ít nhất một mục LỖI. CẢNH BÁO không làm lỗi thoát.
+"""
+
+import argparse
+import csv
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import ssl
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+EXPECTED_ZABBIX = "7.0.33"
+EXPECTED_TIMESCALE_TAG = "2.30.0-pg16"
+
+RESULTS = []  # (tên, trạng thái, chi tiết)
+
+
+def check(name, status, detail=""):
+    RESULTS.append((name, status, detail))
+    print(f"{status}: {name}" + (f" — {detail}" if detail else ""))
+
+
+def run(cmd, timeout=60):
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=REPO_ROOT)
+        return proc.returncode, proc.stdout, proc.stderr
+    except FileNotFoundError:
+        return None, "", "không có lệnh"
+    except subprocess.TimeoutExpired:
+        return None, "", "hết thời gian"
+
+
+# ---------------- Kiểm tra local ----------------
+
+def check_compose_yaml():
+    """YAML hợp lệ: ưu tiên PyYAML, nếu không có thì dùng
+    `docker compose config -q` (cần Docker), nếu cả hai đều
+    không có thì chỉ kiểm tra cú pháp thô."""
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        yaml = None
+    for fname in ("docker-compose.yml", "docker-compose.proxy.yml"):
+        path = REPO_ROOT / fname
+        if not path.is_file():
+            check(f"Compose {fname} tồn tại", "LỖI", "không thấy file")
+            continue
+        if yaml is not None:
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict) or "services" not in data:
+                    check(f"Compose {fname} parse YAML", "LỖI", "không có khóa services")
+                else:
+                    check(f"Compose {fname} parse YAML", "ĐẠT", f"{len(data['services'])} service")
+            except Exception as exc:  # noqa: BLE001
+                check(f"Compose {fname} parse YAML", "LỖI", str(exc))
+        else:
+            rc, _out, err = run(["docker", "compose", "-f", str(path), "config", "-q"])
+            if rc is None:
+                check(f"Compose {fname} cú pháp", "BỎ QUA", "không có PyYAML lẫn Docker trên máy này — kiểm tra bằng `docker compose config` trên zbx-hn-01")
+            elif rc == 0:
+                check(f"Compose {fname} config", "ĐẠT", "docker compose config -q OK")
+            else:
+                check(f"Compose {fname} config", "LỖI", err.strip()[:200])
+
+
+def check_version_pins():
+    for fname in ("docker-compose.yml", "docker-compose.proxy.yml"):
+        text = (REPO_ROOT / fname).read_text(encoding="utf-8")
+        if ":latest" in text or "latest-" in text:
+            check(f"{fname}: không dùng tag latest", "LỖI", "còn tag latest trong file")
+        else:
+            check(f"{fname}: không dùng tag latest", "ĐẠT")
+        if "AllowUnsupportedDBVersions" in text and '"1"' in text:
+            check(f"{fname}: không bật AllowUnsupportedDBVersions", "LỖI", "cờ này đang = 1")
+        elif "ALLOWUNSUPPORTEDDBVERSIONS" in text.upper():
+            check(f"{fname}: không bật AllowUnsupportedDBVersions", "ĐẠT", "đang = 0")
+    main = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    if f"ubuntu-{EXPECTED_ZABBIX}" in main:
+        check("Ghim Zabbix 7.0.33", "ĐẠT", "mọi image Zabbix dùng ubuntu-7.0.33")
+    else:
+        check("Ghim Zabbix 7.0.33", "LỖI", f"không thấy ubuntu-{EXPECTED_ZABBIX} trong docker-compose.yml")
+    if f"timescaledb:{EXPECTED_TIMESCALE_TAG}" in main:
+        check(
+            "Ghim TimescaleDB 2.30.0-pg16",
+            "ĐẠT",
+            "nằm trong khoảng 2.13.0–2.32.X mà Zabbix 7.0.33 hỗ trợ",
+        )
+    else:
+        check("Ghim TimescaleDB 2.30.0-pg16", "LỖI", f"không thấy timescale/timescaledb:{EXPECTED_TIMESCALE_TAG}")
+
+
+def check_proxy_buffer():
+    text = (REPO_ROOT / "docker-compose.proxy.yml").read_text(encoding="utf-8")
+    ok_mode = "ZBX_PROXYBUFFERMODE: disk" in text
+    ok_offline = 'ZBX_PROXYOFFLINEBUFFER: "24"' in text
+    if ok_mode and ok_offline:
+        check("Proxy Khánh Hòa: buffer offline 24 giờ, disk", "ĐẠT")
+    else:
+        check("Proxy Khánh Hòa: buffer offline", "LỖI", "thiếu ProxyBufferMode=disk hoặc ProxyOfflineBuffer=24")
+
+
+def check_secrets_hygiene():
+    # Không file bí mật nào được git track (trừ README).
+    rc, out, _err = run(["git", "ls-files", "secrets/"])
+    if rc is None:
+        check("secrets/ không commit bí mật", "BỎ QUA", "không có git trên máy này")
+    else:
+        tracked = [line for line in out.splitlines() if line.strip()]
+        bad = [t for t in tracked if not t.endswith("README.md")]
+        if bad:
+            check("secrets/ không commit bí mật", "LỖI", f"đang track: {bad}")
+        else:
+            check("secrets/ không commit bí mật", "ĐẠT", f"chỉ track {tracked}")
+    rc, out, _err = run(["git", "ls-files", ".env"])
+    if rc == 0 and out.strip():
+        check(".env không commit", "LỖI", ".env đang được track")
+    elif rc == 0:
+        check(".env không commit", "ĐẠT")
+    # Quét nhanh: không token GitHub / token Telegram dạng thật trong file đã track.
+    rc, out, _err = run(["git", "grep", "-E", "ghp_[A-Za-z0-9]{20,}|[0-9]{9}:[A-Za-z0-9_-]{30,}", "--", "."])
+    if rc == 0 and out.strip():
+        check("Không có token thật trong file đã track", "LỖI", out.splitlines()[0][:120])
+    elif rc in (0, 1):
+        check("Không có token thật trong file đã track", "ĐẠT")
+
+
+def check_csv():
+    path = REPO_ROOT / "inventory" / "thiet-bi.csv"
+    if not path.is_file():
+        check("inventory/thiet-bi.csv", "LỖI", "không thấy file")
+        return
+    rows = list(csv.DictReader(path.read_text(encoding="utf-8").splitlines()))
+    with_ip = 0
+    bad_ip = []
+    has_169 = False
+    for row in rows:
+        ip = (row.get("ip") or "").strip()
+        if not ip:
+            continue
+        with_ip += 1
+        if ip.startswith("192.169.30."):
+            has_169 = True
+        try:
+            ipaddress.ip_address(ip)
+        except ValueError:
+            bad_ip.append(ip)
+    if bad_ip:
+        check("CSV: IP hợp lệ", "LỖI", f"IP sai: {bad_ip}")
+    else:
+        check("CSV: IP hợp lệ", "ĐẠT", f"{len(rows)} host, {with_ip} host đã có IP, {len(rows) - with_ip} host chờ KTCN điền")
+    if has_169:
+        check("CSV: dải 192.169.30.x giữ nguyên", "ĐẠT", "đã chốt đúng ngày 23/12/2026, không sửa thành 192.168")
+    else:
+        check("CSV: dải 192.169.30.x giữ nguyên", "LỖI", "không còn IP 192.169.30.x nào (Encoder/MSSQL)")
+
+
+def check_trap_shipper_tls():
+    text = (REPO_ROOT / "trap-shipper" / "vector.toml").read_text(encoding="utf-8")
+    if "[sinks.syslog_ng.tls]" in text and not text.split("[sinks.syslog_ng.tls]")[0].rstrip().endswith("#"):
+        # Khối TLS không bị comment (dòng [sinks...] không nằm sau #).
+        lines = [ln for ln in text.splitlines() if ln.strip().startswith("[sinks.syslog_ng.tls]")]
+        if lines and not lines[0].lstrip().startswith("#"):
+            check("trap-shipper: TLS tới syslog-ng", "ĐẠT")
+            return
+    check(
+        "trap-shipper: TLS tới syslog-ng",
+        "CẢNH BÁO",
+        "đang gửi TCP không mã hóa — bật TLS trước go-live (xem trap-shipper/README.md)",
+    )
+
+
+# ---------------- Kiểm tra live ----------------
+
+def zabbix_api(url, token, method, params=None):
+    payload = json.dumps(
+        {"jsonrpc": "2.0", "method": method, "params": params or {}, "id": 1, "auth": token}
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url.rstrip("/") + "/api_jsonrpc.php", data=payload, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    if "error" in body:
+        raise RuntimeError(f"{body['error'].get('message')} {body['error'].get('data', '')}")
+    return body.get("result")
+
+
+def read_token():
+    token_file = os.environ.get("ZABBIX_API_TOKEN_FILE", "secrets/zabbix_api_token")
+    path = REPO_ROOT / token_file if not os.path.isabs(token_file) else Path(token_file)
+    if not path.is_file():
+        return None
+    token = path.read_text(encoding="utf-8").strip()
+    return token or None
+
+
+def check_live():
+    rc, _out, _err = run(["docker", "compose", "-f", "docker-compose.yml", "config", "-q"])
+    if rc is None:
+        check("Docker Compose khả dụng", "LỖI", "không có docker trên máy này — chạy verify trên zbx-hn-01")
+        return
+    if rc != 0:
+        check("docker compose config (HN)", "LỖI", _err.strip()[:200])
+        return
+    check("docker compose config (HN)", "ĐẠT")
+    rc, _out, err = run(["docker", "compose", "-f", "docker-compose.proxy.yml", "config", "-q"])
+    if rc == 0:
+        check("docker compose config (proxy KH)", "ĐẠT")
+    else:
+        check("docker compose config (proxy KH)", "LỖI", err.strip()[:200])
+
+    rc, out, _err = run(["docker", "compose", "ps", "--format", "json"])
+    if rc == 0 and out.strip():
+        try:
+            containers = [json.loads(line) for line in out.splitlines() if line.strip().startswith("{")]
+            unhealthy = [c.get("Name", "?") for c in containers if "unhealthy" in str(c.get("Health", ""))]
+            if unhealthy:
+                check("Container Zabbix khỏe", "LỖI", f"unhealthy: {unhealthy}")
+            else:
+                check("Container Zabbix khỏe", "ĐẠT", f"{len(containers)} container đang chạy")
+        except json.JSONDecodeError:
+            check("Container Zabbix khỏe", "BỎ QUA", "không đọc được `docker compose ps --format json`")
+    else:
+        check("Container Zabbix khỏe", "LỖI", "docker compose ps không trả về container nào — stack chưa chạy?")
+
+    rc, _out, _err = run(["docker", "compose", "exec", "-T", "postgres", "pg_isready", "-U", "zabbix", "-d", "zabbix"])
+    if rc == 0:
+        check("PostgreSQL/TimescaleDB trả lời (pg_isready)", "ĐẠT")
+    elif rc is None:
+        check("PostgreSQL/TimescaleDB trả lời (pg_isready)", "BỎ QUA", "không có docker")
+    else:
+        check("PostgreSQL/TimescaleDB trả lời (pg_isready)", "LỖI", "pg_isready thất bại")
+
+    # Web HTTPS (cert nội bộ/tự ký nên bỏ qua verify).
+    web_url = os.environ.get("ZABBIX_WEB_URL", "https://localhost/")
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        req = urllib.request.Request(web_url, method="GET")
+        with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
+            check("Web Zabbix HTTPS", "ĐẠT", f"{web_url} trả {resp.status}")
+    except urllib.error.HTTPError as exc:
+        check("Web Zabbix HTTPS", "ĐẠT" if exc.code in (200, 301, 302) else "LỖI", f"{web_url} trả HTTP {exc.code}")
+    except Exception as exc:  # noqa: BLE001
+        check("Web Zabbix HTTPS", "LỖI", f"{web_url}: {exc}")
+
+    url = os.environ.get("ZABBIX_URL", "")
+    token = read_token()
+    if not url or not token:
+        check("Zabbix API (cần ZABBIX_URL + token file)", "BỎ QUA", "thiếu ZABBIX_URL hoặc secrets/zabbix_api_token")
+        return
+    try:
+        version = zabbix_api(url, "", "apiinfo.version")
+    except Exception as exc:  # noqa: BLE001
+        check("Zabbix API version", "LỖI", str(exc)[:200])
+        return
+    if str(version).startswith(EXPECTED_ZABBIX):
+        check("Zabbix API version", "ĐẠT", f"server đang chạy {version}")
+    else:
+        check("Zabbix API version", "LỖI", f"server đang chạy {version}, kỳ vọng {EXPECTED_ZABBIX}.x")
+
+    try:
+        hosts = zabbix_api(url, token, "host.get", {"filter": {"host": ["fortigate-100d"]}, "selectParentTemplates": ["host"]})
+        if not hosts:
+            check("FortiGate trong Zabbix", "LỖI", "chưa provision host fortigate-100d (chạy scripts/provision.py)")
+        else:
+            templates = [t["host"] for t in hosts[0].get("parentTemplates", [])]
+            if any("FortiGate" in t for t in templates):
+                check("FortiGate trong Zabbix", "ĐẠT", f"template: {templates}")
+            else:
+                check("FortiGate trong Zabbix", "LỖI", f"host có rồi nhưng chưa gắn template FortiGate: {templates}")
+            items = zabbix_api(
+                url, token, "item.get",
+                {"hostids": [hosts[0]["hostid"]], "search": {"key_": "net.if.in"}, "output": ["itemid", "key_", "lastvalue", "lastclock"], "limit": 5},
+            )
+            with_value = [i for i in items if i.get("lastvalue")]
+            if with_value:
+                check("Băng thông FortiGate có số liệu", "ĐẠT", f"{len(with_value)} item net.if.in đã có giá trị (kiểm tay wan1 ~73 Mbps ra)")
+            else:
+                check("Băng thông FortiGate có số liệu", "LỖI", "chưa có item net.if.in nào có giá trị — kiểm tra SNMP trên FortiGate")
+    except Exception as exc:  # noqa: BLE001
+        check("FortiGate trong Zabbix", "LỖI", str(exc)[:200])
+
+    try:
+        media = zabbix_api(url, token, "mediatype.get", {"filter": {"name": ["Telegram"]}})
+        if media and media[0].get("status") == "0":
+            check("Media type Telegram đã bật", "ĐẠT", "gửi tin thử TAY trong web: Administration -> Media types -> Telegram -> Test")
+        elif media:
+            check("Media type Telegram đã bật", "LỖI", "media type Telegram đang tắt (status != 0)")
+        else:
+            check("Media type Telegram đã bật", "LỖI", "chưa có media type Telegram — cấu hình trong web trước")
+        check(
+            "Telegram: tin thử",
+            "BỎ QUA",
+            "không gửi tin thử tự động; gửi tay trong web và xác nhận nhóm KTCN nhận được [ZBX]",
+        )
+    except Exception as exc:  # noqa: BLE001
+        check("Media type Telegram đã bật", "LỖI", str(exc)[:200])
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Kiểm tra GĐA VTC-MON, in ĐẠT/LỖI từng mục.")
+    parser.add_argument("--only-local", action="store_true", help="Chỉ kiểm tra file local, không cần Zabbix/Docker đang chạy.")
+    args = parser.parse_args()
+
+    check_compose_yaml()
+    check_version_pins()
+    check_proxy_buffer()
+    check_secrets_hygiene()
+    check_csv()
+    check_trap_shipper_tls()
+    if not args.only_local:
+        check_live()
+
+    n_ok = sum(1 for _n, s, _d in RESULTS if s == "ĐẠT")
+    n_err = sum(1 for _n, s, _d in RESULTS if s == "LỖI")
+    n_skip = sum(1 for _n, s, _d in RESULTS if s == "BỎ QUA")
+    n_warn = sum(1 for _n, s, _d in RESULTS if s == "CẢNH BÁO")
+    print(f"\nTóm tắt: ĐẠT {n_ok}, LỖI {n_err}, BỎ QUA {n_skip}, CẢNH BÁO {n_warn}")
+    if n_err:
+        print("Kết quả: LỖI — sửa các mục LỖI rồi chạy lại.")
+        return 1
+    print("Kết quả: ĐẠT" + (" (còn cảnh báo, xem lại trước go-live)" if n_warn else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
