@@ -251,7 +251,7 @@ zabbix_export:
           value_type: UNSIGNED
           valuemap:
             name: 'ProView alarm severity'
-          description: 'Severity of the alarm carried by the scCmnAlarmOn trap, split out of the trap text by regex preprocessing (field scCmnRaisedAlarmsSeverity, column .13 of scCmnRaisedAlarmsTable). Dependent item of proview.trap.alarm.on: it takes the raw trap text from the master item, so the severity triggers can reference this item by its own key. The regex accepts the MIB-name form and the numeric-OID form of the varbind, and both INTEGER: 6 and INTEGER: critical(6) value forms. NOT yet checked against a real trap: verify with a real scCmnAlarmOn trap (GDB acceptance test) before relying on the severity triggers.'
+          description: 'Severity of the alarm carried by the scCmnAlarmOn trap, split out of the trap text by regex preprocessing (field scCmnRaisedAlarmsSeverity, column .13 of scCmnRaisedAlarmsTable). Dependent item of the snmptrap["scCmnAlarmOn"] trap item: it takes the raw trap text from the master item, so the severity triggers can reference this item by its own key. The regex accepts the MIB-name form and the numeric-OID form of the varbind, and both INTEGER: 6 and INTEGER: critical(6) value forms. NOT yet checked against a real trap: verify with a real scCmnAlarmOn trap (GDB acceptance test) before relying on the severity triggers.'
           preprocessing:
             - type: REGEX
               parameters:
@@ -285,6 +285,21 @@ zabbix_export:
           status: ENABLED
           value_type: TEXT
           description: 'Raw scCmnGoingToReboot trap text (HVN-CMN-SYS-REPORTING-MIB, OID 1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.1). The device sends it before it restarts itself. A High trigger fires when a trap arrives; it recovers after 10 minutes without a new reboot trap. The trap matches by NAME, which needs snmptrapd to resolve the HVN MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 5a1db70db1734d0ab9d234def653fa2f
+          name: 'ProView: Trap reboot text'
+          type: DEPENDENT
+          key: 'proview.trap.reboot'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Text of the last scCmnGoingToReboot trap, mirrored from the snmptrap["scCmnGoingToReboot"] item so the reboot trigger can reference it by a plain key. Dependent item: it takes the raw trap text from the master item.'
+          master_item:
+            key: 'snmptrap["scCmnGoingToReboot"]'
           tags:
             - tag: component
               value: trap
@@ -752,34 +767,34 @@ zabbix_export:
     - uuid: dc27a668c0dd4752a4a337750416b3d6
       expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=6'
       name: 'ProView: critical alarm via trap'
-      opdata: 'Severity: {ITEM.LASTVALUE1} (6 critical, see proview.trap.alarm.on for the trap text)'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (6 critical, see the scCmnAlarmOn trap text)'
       priority: DISASTER
       status: ENABLED
       type: SINGLE
       manual_close: 'NO'
-      recovery_mode: EXPRESSION
+      recovery_mode: RECOVERY_EXPRESSION
       recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'
       description: 'A critical-severity alarm was raised on a ProView 7100 and reported by an scCmnAlarmOn trap. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap; verify with a real scCmnAlarmOn trap (GDB acceptance test).'
     - uuid: 37d767110adb4721a9cd27bef02ed64a
       expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=5'
       name: 'ProView: major alarm via trap'
-      opdata: 'Severity: {ITEM.LASTVALUE1} (5 major, see proview.trap.alarm.on for the trap text)'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (5 major, see the scCmnAlarmOn trap text)'
       priority: HIGH
       status: ENABLED
       type: SINGLE
       manual_close: 'NO'
-      recovery_mode: EXPRESSION
+      recovery_mode: RECOVERY_EXPRESSION
       recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'
       description: 'A major-severity alarm was raised on a ProView 7100 and reported by an scCmnAlarmOn trap. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap; verify with a real scCmnAlarmOn trap (GDB acceptance test).'
     - uuid: 3cf5c212ec5b49e794813734a852146b
       expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=4'
       name: 'ProView: warning alarm via trap'
-      opdata: 'Severity: {ITEM.LASTVALUE1} (4 warning, see proview.trap.alarm.on for the trap text)'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (4 warning, see the scCmnAlarmOn trap text)'
       priority: WARNING
       status: ENABLED
       type: SINGLE
       manual_close: 'NO'
-      recovery_mode: EXPRESSION
+      recovery_mode: RECOVERY_EXPRESSION
       recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'
       description: 'A warning-severity alarm was raised on a ProView 7100 and reported by an scCmnAlarmOn trap. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap; verify with a real scCmnAlarmOn trap (GDB acceptance test).'
     - uuid: 92e0fa7860e846fab9e442b832f44cb1
@@ -790,7 +805,7 @@ zabbix_export:
       status: ENABLED
       type: SINGLE
       manual_close: 'NO'
-      recovery_mode: EXPRESSION
+      recovery_mode: RECOVERY_EXPRESSION
       recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.reboot,10m)=1'
       description: 'A ProView 7100 sent scCmnGoingToReboot: it restarts itself shortly. Check the device after the reboot and confirm it comes back with signal. Recovers after 10 minutes without a new reboot trap. This trigger fires on ANY reboot trap, including a planned maintenance reboot outside a maintenance window.'
 

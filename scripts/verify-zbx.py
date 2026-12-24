@@ -763,6 +763,48 @@ def check_template_proview():
         check("Template ProView 7100 v2: OID trap đúng theo MIB", "ĐẠT", "scCmnAlarmOn .25.3, scCmnAlarmOff .25.4, scCmnGoingToReboot .25.1")
     else:
         check("Template ProView 7100 v2: OID trap đúng theo MIB", "LỖI", "thiếu OID trap đúng hoặc còn OID sai 1.3.6.1.4.1.1563.4466.1.1.2.3 của v1")
+    # Import 23:36 ngày 24/12/2026 lỗi "Incorrect value for field
+    # recovery_expression: should be empty" — Zabbix 7.0 chỉ cho
+    # recovery_expression khi recovery_mode là RECOVERY_EXPRESSION.
+    # 4 trigger có recovery_expression (3 severity trap + reboot)
+    # phải có recovery_mode RECOVERY_EXPRESSION, các trigger còn
+    # lại giữ EXPRESSION và không có recovery_expression.
+    rec_mode = None
+    rec_ok = True
+    rec_expr_count = 0
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("recovery_mode:"):
+            rec_mode = s.split(":", 1)[1].strip()
+        elif s.startswith("recovery_expression:"):
+            rec_expr_count += 1
+            if rec_mode != "RECOVERY_EXPRESSION":
+                rec_ok = False
+    rec_ok = rec_ok and rec_expr_count == 4 and text.count("recovery_mode: RECOVERY_EXPRESSION") == 4
+    if rec_ok:
+        check("Template ProView 7100 v2: recovery_mode của trigger có recovery_expression", "ĐẠT", "4 trigger (3 severity trap + reboot) dùng RECOVERY_EXPRESSION, các trigger khác giữ EXPRESSION")
+    else:
+        check("Template ProView 7100 v2: recovery_mode của trigger có recovery_expression", "LỖI", "trigger có recovery_expression nhưng recovery_mode không phải RECOVERY_EXPRESSION (import lỗi 'should be empty')")
+    # Import 23:38 ngày 24/12/2026 lỗi 'Incorrect item key
+    # "proview.trap.reboot" provided for trigger expression' —
+    # trigger reboot tham chiếu key proview.trap.reboot nhưng file
+    # không có item nào mang key đó (item trap thật dùng key
+    # snmptrap["scCmnGoingToReboot"]). Mọi key mà expression và
+    # recovery_expression tham chiếu (trigger tĩnh + prototype)
+    # phải tồn tại trong file dưới dạng item hoặc item prototype.
+    defined_keys = set()
+    for m in re.finditer(r"^\s*key: (?:'([^']+)'|(\S+))\s*$", text, re.M):
+        defined_keys.add(m.group(1) or m.group(2))
+    defined_keys -= {"proview.alarms.discovery", "proview.trapdest.discovery", "proview.tuners.discovery"}
+    expr_texts = re.findall(r"^\s*(?:recovery_)?expression: '([^']+)'", text, re.M)
+    referenced_keys = set()
+    for expr in expr_texts:
+        referenced_keys |= set(re.findall(r"/VTC Harmonic ProView 7100 by SNMP/([^,\)]+)", expr))
+    missing_keys = sorted(referenced_keys - defined_keys)
+    if not missing_keys:
+        check("Template ProView 7100 v2: key trong trigger expression đều tồn tại", "ĐẠT", f"{len(referenced_keys)} key tham chiếu, đều có item hoặc item prototype trong file")
+    else:
+        check("Template ProView 7100 v2: key trong trigger expression đều tồn tại", "LỖI", f"key tham chiếu nhưng không có item: {missing_keys} (import lỗi 'Incorrect item key')")
 
 
 def main():
