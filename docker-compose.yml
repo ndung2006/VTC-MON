@@ -177,6 +177,10 @@ services:
       # Nếu chưa có cert, image tự sinh cert tự ký để chạy thử —
       # KHÔNG dùng cert tự sinh đó cho vận hành thật.
       - ./ssl:/etc/ssl/nginx:ro
+      # Cổng web khó đoán 8386: ./zabbix-web/nginx.conf (bản gốc
+      # của image 7.0.33, chỉ thêm listen 8386, giữ nguyên 8080
+      # cho healthcheck có sẵn trong image).
+      - ./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro
     networks:
       - zbx-backend
       - zbx-front

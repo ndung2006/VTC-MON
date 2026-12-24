@@ -142,17 +142,19 @@
 zbx.vtctech.xyz
 ```
 
-- Đặt Internal port là `8443`.
+- Đặt Internal port là `8386`.
 
-- Cổng 8443 là cổng HTTPS trong container của image `zabbix-web-nginx-pgsql`.
+- Cổng 8386 là cổng web khó đoán trong container của image `zabbix-web-nginx-pgsql`, do file `zabbix-web/nginx.conf` trong repo thêm `listen 8386` vào bản gốc của image.
 
-- Service này không publish cổng ra host. Coolify route từ proxy của nó tới 8443.
+- Nginx trong container vẫn nghe 8080 vì healthcheck có sẵn trong image gọi `http://localhost:8080/ping`, đổi mất 8080 thì container bị báo unhealthy.
+
+- Service này không publish cổng ra host. Coolify route từ proxy của nó tới 8386.
 
 - Bật Force HTTPS.
 
-- Coolify terminate TLS ở proxy của nó rồi mới route tới 8443.
+- Coolify terminate TLS ở proxy của nó rồi mới route tới 8386.
 
-- Chứng chỉ trong `./ssl/ssl.crt` và `./ssl/ssl.key` vẫn cần cho nginx trong container nghe 8443.
+- Chứng chỉ trong `./ssl/ssl.crt` và `./ssl/ssl.key` vẫn cần cho nginx trong container nghe 8443, cổng HTTPS nội bộ mà bản CLI dùng qua `443:8443`.
 
 - Image tự sinh cert tự ký khi chưa có cert nội bộ. Chỉ dùng cert đó để chạy thử, không dùng cho vận hành thật.
 
@@ -332,7 +334,7 @@ python3 scripts/verify-zbx.py
 
 ## Khôi phục khi lỗi
 
-- Lỗi đăng nhập web thì kiểm tra lại domain, internal port 8443 và Force HTTPS.
+- Lỗi đăng nhập web thì kiểm tra lại domain, internal port 8386 và Force HTTPS.
 
 - Lỗi trùng cổng thì kiểm tra lại file Compose và chế độ Raw.
 

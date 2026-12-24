@@ -19,7 +19,7 @@
 #      secrets: nào trong file này, không có *_FILE nào.
 #   2. zabbix-web KHÔNG publish cổng 443:8443. Cổng 443 đã bị
 #      proxy của Coolify chiếm. Coolify route domain (ví dụ
-#      zbx.vtctech.xyz) tới internal port 8443 của service
+#      mon.vtctech.xyz) tới internal port 8386 của service
 #      zabbix-web. Vì vậy service web trong file này KHÔNG có
 #      mục ports: nào.
 #   3. GIỮ NGUYÊN publish 10051 (zabbix-server) và 162/udp
@@ -39,7 +39,7 @@
 # /docker-compose.coolify.yml -> Advanced > Docker compose >
 # Compose deployment = Raw (deploy file as-is, để Coolify không
 # tự sửa ports/networks) -> nhập Environment Variables -> Domains
-# cho service zabbix-web, internal port 8443, Force HTTPS -> Deploy.
+# cho service zabbix-web, internal port 8386, Force HTTPS -> Deploy.
 # KHÔNG bật Auto Deploy vội: deploy tay lần đầu, kiểm tra đạt rồi
 # mới bật.
 #
@@ -201,15 +201,20 @@ services:
       # Nếu chưa có cert, image tự sinh cert tự ký để chạy thử —
       # KHÔNG dùng cert tự sinh đó cho vận hành thật.
       # Lưu ý bản Coolify: Coolify terminate TLS ở proxy của nó
-      # rồi mới route tới internal port 8443 của service này.
+      # rồi mới route tới internal port 8386 của service này.
       # Cert trong ./ssl vẫn cần cho nginx trong container nghe
-      # 8443 (HTTPS nội bộ).
+      # 8443 (HTTPS nội bộ, bản CLI dùng 443:8443).
       - ./ssl:/etc/ssl/nginx:ro
+      # Cổng web khó đoán 8386: ./zabbix-web/nginx.conf (bản gốc
+      # của image 7.0.33, chỉ thêm listen 8386, giữ nguyên 8080
+      # cho healthcheck có sẵn trong image). Coolify route domain
+      # mon.vtctech.xyz tới internal port 8386 của service này.
+      - ./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro
     networks:
       - zbx-backend
       - zbx-front
     # KHÔNG có mục ports: ở đây — cố ý. Cổng 443 đã bị proxy của
-    # Coolify chiếm; Coolify route domain tới internal port 8443
+    # Coolify chiếm; Coolify route domain tới internal port 8386
     # của service này (cấu hình trong Domains của app, xem
     # docs/huong-dan-cai-dat-coolify.md). Publish 443:8443 ở đây
     # sẽ làm deploy lỗi vì trùng cổng với Coolify.

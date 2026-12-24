@@ -1,5 +1,20 @@
 # CHANGELOG — VTC-MON
 
+## Cổng web 8386 (2026-12-24)
+
+Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm việc này nên `docker compose config` chưa chạy được ở đây. Chạy `verify-zbx.py` đầy đủ và `docker compose config` trên máy deploy trước khi coi gói này là xong.
+
+### Thêm mới
+
+- `zabbix-web/nginx.conf` — bản gốc của image `zabbix-web-nginx-pgsql:ubuntu-7.0.33`, chỉ thêm `listen 8386`, giữ nguyên `listen 8080` vì healthcheck có sẵn trong image gọi `http://localhost:8080/ping`. Cổng 8443 HTTPS vẫn sống ở `nginx_ssl.conf` riêng, bản CLI vẫn dùng `443:8443` như cũ.
+- `docker-compose.yml` và `docker-compose.coolify.yml` — mount `./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro` cho service `zabbix-web`. Entrypoint của image symlink file này vào nginx nên cấu hình có hiệu lực khi container khởi động.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra cổng 8386: file nginx.conf tồn tại, nghe cả 8386 và 8080, bản Coolify mount đúng file vào container.
+- `docs/huong-dan-cai-dat-coolify.md` và `README.md` — internal port của domain đổi từ 8443 sang 8386.
+
+### Chưa xong
+
+- Đổi internal port của domain `mon.vtctech.xyz` trong Coolify sang 8386 rồi Redeploy, sau đó mở lại `https://mon.vtctech.xyz` để kiểm tra. Lần đổi 8443 sang 8080 trước đó không sửa được lỗi `no available server`, log `zbx-web` không có request nào tới được nginx, nên đổi cổng một mình chưa chắc đã sửa được lỗi tunnel.
+
 ## Gói bảo mật (2026-12-24)
 
 Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm việc này nên `docker compose config` chưa chạy được ở đây. Chạy `verify-zbx.py` đầy đủ và `docker compose config` trên máy deploy trước khi coi gói này là xong.

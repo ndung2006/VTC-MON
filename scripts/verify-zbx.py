@@ -161,7 +161,12 @@ def check_coolify():
         if ports:
             check("Coolify: web không publish 443", "LỖI", f"zabbix-web còn publish ports: {ports} — cổng 443 đã bị proxy Coolify chiếm")
         else:
-            check("Coolify: web không publish 443", "ĐẠT", "Coolify route domain tới internal port 8443")
+            check("Coolify: web không publish 443", "ĐẠT", "Coolify route domain tới internal port 8386")
+        web_volumes = [str(v) for v in (web.get("volumes") or [])]
+        if any("zabbix-web/nginx.conf" in v and "/etc/zabbix/nginx.conf" in v for v in web_volumes):
+            check("Coolify: web mount nginx.conf cổng 8386", "ĐẠT", "zabbix-web/nginx.conf mount vào /etc/zabbix/nginx.conf")
+        else:
+            check("Coolify: web mount nginx.conf cổng 8386", "LỖI", "thiếu mount ./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro — domain internal port 8386 sẽ không có gì nghe")
         server = services.get("zabbix-server", {}) or {}
         server_ports = [str(p) for p in (server.get("ports") or [])]
         if any("10051" in p for p in server_ports):
@@ -452,6 +457,26 @@ def check_live():
         check("Media type Telegram đã bật", "LỖI", str(exc)[:200])
 
 
+def check_web_port_8386():
+    """Cổng web khó đoán 8386: zabbix-web/nginx.conf phải nghe cả
+    8386 (Coolify route domain tới đó) và 8080 (healthcheck có sẵn
+    trong image gọi http://localhost:8080/ping)."""
+    path = REPO_ROOT / "zabbix-web" / "nginx.conf"
+    if not path.is_file():
+        check("Web: zabbix-web/nginx.conf tồn tại", "LỖI", "không thấy file")
+        return
+    text = path.read_text(encoding="utf-8")
+    check("Web: zabbix-web/nginx.conf tồn tại", "ĐẠT")
+    if "listen 8386;" in text:
+        check("Web: nginx nghe cổng 8386", "ĐẠT", "Coolify route domain tới internal port 8386")
+    else:
+        check("Web: nginx nghe cổng 8386", "LỖI", "thiếu listen 8386 trong zabbix-web/nginx.conf")
+    if "listen 8080;" in text:
+        check("Web: nginx vẫn nghe cổng 8080", "ĐẠT", "healthcheck trong image gọi http://localhost:8080/ping")
+    else:
+        check("Web: nginx vẫn nghe cổng 8080", "LỖI", "mất listen 8080 thì container bị báo unhealthy")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Kiểm tra GĐA VTC-MON, in ĐẠT/LỖI từng mục.")
     parser.add_argument("--only-local", action="store_true", help="Chỉ kiểm tra file local, không cần Zabbix/Docker đang chạy.")
@@ -461,6 +486,7 @@ def main():
     check_version_pins()
     check_proxy_buffer()
     check_coolify()
+    check_web_port_8386()
     check_secrets_hygiene()
     check_csv()
     check_trap_shipper_tls()

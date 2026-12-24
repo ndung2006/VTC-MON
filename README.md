@@ -116,7 +116,7 @@ Khác biệt duy nhất so với bản CLI (bản CLI
    `./secrets/db_user` + `./secrets/db_password` không có
    trong git nên Coolify clone về sẽ thiếu.
 2. **Web không publish cổng 443** — cổng 443 đã bị proxy của
-   Coolify chiếm; Coolify route domain tới internal port 8443
+   Coolify chiếm; Coolify route domain tới internal port 8386
    của service `zabbix-web`.
 3. **Giữ nguyên publish 10051 và 162/udp** — proxy Coolify
    không route UDP, trap phải đi thẳng host port.
