@@ -486,6 +486,10 @@ def check_brand():
         else:
             check(f"Brand: có file {name}", "LỖI", f"thiếu zabbix-web/brand/{name}")
     conf = (brand_dir / "brand.conf.php").read_text(encoding="utf-8") if (brand_dir / "brand.conf.php").is_file() else ""
+    if conf.lstrip().startswith("<?php") and "return [" in conf:
+        check("Brand: brand.conf.php trả về mảng return [", "ĐẠT", "tài liệu Zabbix yêu cầu return [, gán $brand_conf sẽ bị bỏ qua")
+    else:
+        check("Brand: brand.conf.php trả về mảng return [", "LỖI", "file phải bắt đầu bằng <?php rồi return [, không gán $brand_conf")
     for key in ("BRAND_LOGO", "BRAND_LOGO_SIDEBAR", "BRAND_LOGO_SIDEBAR_COMPACT"):
         if key in conf:
             check(f"Brand: brand.conf.php có {key}", "ĐẠT")
@@ -497,6 +501,10 @@ def check_brand():
             check(f"Brand: entrypoint tải file brand ({fname})", "ĐẠT", "tải từ raw GitHub về local/conf và favicon.ico về thư mục gốc web")
         else:
             check(f"Brand: entrypoint tải file brand ({fname})", "LỖI", "entrypoint chưa tải file brand — logo và favicon không đổi")
+        if "$f" in text:
+            check(f"Brand: entrypoint không dùng biến $ chưa escape ({fname})", "LỖI", "Compose nội suy $VAR thành biến môi trường, $f rỗng làm URL tải thành đường dẫn thư mục — mỗi file phải tải bằng lệnh curl riêng, không vòng lặp")
+        else:
+            check(f"Brand: entrypoint không dùng biến $ chưa escape ({fname})", "ĐẠT", "không còn biến $ trong entrypoint")
 
 
 def check_web_port_8386():

@@ -13,6 +13,8 @@ Logo và favicon Dũng gửi ngày 24/12/2026, dùng thay chữ ZABBIX trên tra
 
 ## Cách áp dụng
 
-Không mount file từ repo vì Coolify không copy file vào thư mục app trên host. Entrypoint của `zabbix-web` trong cả hai file Compose tải 5 file brand từ raw GitHub về `/usr/share/zabbix/local/conf/` và `favicon.ico` về thư mục gốc của web trước khi chạy entrypoint gốc.
+Không mount file từ repo vì Coolify không copy file vào thư mục app trên host. Entrypoint của `zabbix-web` trong cả hai file Compose tải 6 file brand từ raw GitHub về `/usr/share/zabbix/local/conf/` và `favicon.ico` về thư mục gốc của web trước khi chạy entrypoint gốc.
+
+Mỗi file tải bằng một lệnh curl riêng, không dùng vòng lặp hay biến đô-la trong entrypoint vì Compose nội suy biến đô-la thành biến môi trường, biến rỗng làm URL tải thành đường dẫn thư mục và curl lỗi âm thầm. Lỗi tải nào cũng in cảnh báo `brand fetch failed` ra log container để thấy ngay.
 
 Đổi logo thì thay file trong thư mục này rồi Redeploy, không cần sửa entrypoint.

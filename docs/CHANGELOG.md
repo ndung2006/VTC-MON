@@ -38,6 +38,13 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 - Không mount file từ repo vì Coolify không copy file vào thư mục app trên host, entrypoint của `zabbix-web` trong cả hai file Compose tải file brand từ raw GitHub về `/usr/share/zabbix/local/conf/` và `favicon.ico` về thư mục gốc của web trước khi chạy entrypoint gốc.
 - `scripts/verify-zbx.py --only-local` — thêm kiểm tra đủ file brand, `brand.conf.php` có đủ 3 khóa logo và entrypoint tải file brand.
 
+### Sửa lỗi brand không áp dụng sau Redeploy (2026-12-24)
+
+- Sau Redeploy thành công commit `56ef89b`, trang đăng nhập vẫn hiện logo ZABBIX đỏ mặc định, favicon vẫn là mặc định, kiểm chứng trong container thấy `/usr/share/zabbix/local/conf/` chỉ có file `.gitignore` của image, không có file brand nào, dù curl tay trong container tới raw GitHub trả 200.
+- Nguyên nhân 1: `brand.conf.php` viết `$brand_conf = [...]`, tài liệu chính thức của Zabbix yêu cầu file này `return [...]`, gán biến sẽ bị bỏ qua âm thầm, đã sửa.
+- Nguyên nhân 2: entrypoint tải file bằng vòng lặp `for f in ...`, Compose nội suy `$f` thành biến môi trường rỗng nên URL tải thành đường dẫn thư mục và curl `-f` lỗi âm thầm, đã sửa thành 6 lệnh curl riêng cho từng file, không dùng biến đô-la, lỗi nào cũng in `brand fetch failed` ra log container.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra `brand.conf.php` bắt đầu bằng `return [` và entrypoint không còn biến `$` chưa escape.
+
 ### Sửa lỗi mount file của Coolify (2026-12-24)
 
 - Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.

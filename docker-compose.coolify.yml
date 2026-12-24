@@ -215,11 +215,17 @@ services:
     # gốc. Giữ nguyên listen 8080 vì healthcheck có sẵn trong
     # image gọi http://localhost:8080/ping.
     # Logo và favicon riêng (zabbix-web/brand/): cùng lý do không
-    # mount file, entrypoint tải 5 file brand từ raw GitHub về
+    # mount file, entrypoint tải 6 file brand từ raw GitHub về
     # /usr/share/zabbix/local/conf/ và favicon.ico về thư mục gốc
     # của web trước khi chạy entrypoint gốc. brand.conf.php dùng
     # cơ chế rebranding chính thức của Zabbix 7.0.
-    entrypoint: ["/bin/sh", "-c", "grep -q 'listen 8386;' /etc/zabbix/nginx.conf || sed -i 's/listen 8080;/listen 8080;\\n    listen 8386;/' /etc/zabbix/nginx.conf; mkdir -p /usr/share/zabbix/local/conf; for f in logo.svg logo-sidebar.svg logo-compact.svg favicon.svg brand.conf.php; do curl -fsSL https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/$f -o /usr/share/zabbix/local/conf/$f; done; curl -fsSL https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/favicon.ico -o /usr/share/zabbix/favicon.ico; exec /usr/bin/docker-entrypoint.sh"]
+    # KHÔNG dùng biến $ trong entrypoint: Compose nội suy $VAR
+    # thành biến môi trường, biến f rỗng làm URL tải thành đường dẫn
+    # thư mục và curl -f lỗi âm thầm (gặp thật ngày 24/12/2026,
+    # local/conf trống trơn dù curl tay trong container trả 200).
+    # Vì vậy mỗi file tải bằng một lệnh curl riêng, không vòng lặp,
+    # lỗi thì in cảnh báo ra log để lần sau thấy ngay.
+    entrypoint: ["/bin/sh", "-c", "grep -q 'listen 8386;' /etc/zabbix/nginx.conf || sed -i 's/listen 8080;/listen 8080;\\n    listen 8386;/' /etc/zabbix/nginx.conf; mkdir -p /usr/share/zabbix/local/conf; curl -fsSL --retry 3 https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/logo.svg -o /usr/share/zabbix/local/conf/logo.svg || echo \"brand fetch failed: logo.svg\"; curl -fsSL --retry 3 https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/logo-sidebar.svg -o /usr/share/zabbix/local/conf/logo-sidebar.svg || echo \"brand fetch failed: logo-sidebar.svg\"; curl -fsSL --retry 3 https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/logo-compact.svg -o /usr/share/zabbix/local/conf/logo-compact.svg || echo \"brand fetch failed: logo-compact.svg\"; curl -fsSL --retry 3 https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/favicon.svg -o /usr/share/zabbix/local/conf/favicon.svg || echo \"brand fetch failed: favicon.svg\"; curl -fsSL --retry 3 https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/brand.conf.php -o /usr/share/zabbix/local/conf/brand.conf.php || echo \"brand fetch failed: brand.conf.php\"; curl -fsSL --retry 3 https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/favicon.ico -o /usr/share/zabbix/favicon.ico || echo \"brand fetch failed: favicon.ico\"; exec /usr/bin/docker-entrypoint.sh"]
     depends_on:
       postgres:
         condition: service_healthy
