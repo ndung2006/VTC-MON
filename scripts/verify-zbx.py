@@ -601,6 +601,15 @@ def check_template_proview():
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
     else:
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
+    # Kiểu đường vẽ phải là tên hằng của Zabbix 7.0 (SINGLE_LINE...),
+    # không phải LINE — import lần 3 lỗi "unexpected constant LINE"
+    # (19:56 ngày 24/12/2026). Đối chiếu CXmlConstantName.php.
+    drawtypes = set(re.findall(r"(?m)^\s+drawtype: (\S+)\s*$", text))
+    ok_draw = {"SINGLE_LINE", "FILLED_REGION", "BOLD_LINE", "DOTTED_LINE", "DASHED_LINE", "GRADIENT_LINE"}
+    if drawtypes and drawtypes <= ok_draw:
+        check("Template ProView 7100: drawtype là hằng Zabbix 7.0", "ĐẠT", f"{sorted(drawtypes)}")
+    else:
+        check("Template ProView 7100: drawtype là hằng Zabbix 7.0", "LỖI", f"drawtype lạ: {sorted(drawtypes - ok_draw) or 'không có drawtype'}")
     # Tuner C/N, Eb/No, Margin (bảng scCmnPorts, cột .5/.6/.9 x100, chia
     # 100 ở preprocessing): mapping đối chiếu web UI ProView 24/12/2026
     # (.72 tuner1 15.27/11.79/7.36 khớp web UI 15.29/11.80/7.38).

@@ -432,7 +432,7 @@ zabbix_export:
               name: 'ProView: Tuner {#SNMPINDEX} signal'
               graph_items:
                 - sortorder: '0'
-                  drawtype: LINE
+                  drawtype: SINGLE_LINE
                   color: '00CC00'
                   yaxisside: LEFT
                   calc_fnc: AVG
@@ -441,7 +441,7 @@ zabbix_export:
                     host: 'VTC Harmonic ProView 7100 by SNMP'
                     key: 'proview.tuner.cn[{#SNMPINDEX}]'
                 - sortorder: '1'
-                  drawtype: LINE
+                  drawtype: SINGLE_LINE
                   color: '0000CC'
                   yaxisside: LEFT
                   calc_fnc: AVG
@@ -450,7 +450,7 @@ zabbix_export:
                     host: 'VTC Harmonic ProView 7100 by SNMP'
                     key: 'proview.tuner.ebno[{#SNMPINDEX}]'
                 - sortorder: '2'
-                  drawtype: LINE
+                  drawtype: SINGLE_LINE
                   color: 'CC0000'
                   yaxisside: LEFT
                   calc_fnc: AVG
@@ -496,7 +496,7 @@ zabbix_export:
       name: 'ProView: ICMP response time'
       graph_items:
         - sortorder: '0'
-          drawtype: LINE
+          drawtype: SINGLE_LINE
           color: '00CC00'
           yaxisside: LEFT
           calc_fnc: AVG
