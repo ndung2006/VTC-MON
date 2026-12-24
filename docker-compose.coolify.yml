@@ -206,6 +206,14 @@ services:
     image: zabbix/zabbix-web-nginx-pgsql:ubuntu-7.0.33
     container_name: zbx-web
     restart: unless-stopped
+    # Image Zabbix chạy mặc định bằng user zabbix (UID 1997, không
+    # phải root), thư mục /usr/share/zabbix không nằm trong danh
+    # sách chown của image nên entrypoint không ghi được file brand
+    # vào local/conf, curl lỗi 23 (gặp thật ngày 24/12/2026, cả 6
+    # file tải về được nhưng ghi ra đĩa đều lỗi). Chạy web bằng
+    # root để entrypoint tải và ghi file brand được, entrypoint
+    # gốc của image vẫn tự hạ quyền cho nginx và php-fpm.
+    user: root
     # Cổng web khó đoán 8386: KHÔNG mount file nginx.conf từ repo
     # vì Coolify không copy file từ repo vào thư mục app trên host
     # mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker sẽ tạo

@@ -45,6 +45,13 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 - Nguyên nhân 2: entrypoint tải file bằng vòng lặp `for f in ...`, Compose nội suy `$f` thành biến môi trường rỗng nên URL tải thành đường dẫn thư mục và curl `-f` lỗi âm thầm, đã sửa thành 6 lệnh curl riêng cho từng file, không dùng biến đô-la, lỗi nào cũng in `brand fetch failed` ra log container.
 - `scripts/verify-zbx.py --only-local` — thêm kiểm tra `brand.conf.php` bắt đầu bằng `return [` và entrypoint không còn biến `$` chưa escape.
 
+### Sửa lỗi brand vẫn không áp dụng vì container chạy UID 1997 (2026-12-24)
+
+- Sau Redeploy thành công commit `61438b6`, log runtime của `zbx-web` cho thấy cả 6 file brand đều tải về được nhưng ghi ra đĩa lỗi `curl (23)`, kèm `brand fetch failed`, logo và favicon vẫn mặc định.
+- Nguyên nhân: image Zabbix chạy mặc định bằng user zabbix (UID 1997, không phải root), thư mục `/usr/share/zabbix` không nằm trong danh sách chown của image nên entrypoint không ghi được file vào `local/conf` hay đè `favicon.ico`, kiểm chứng bằng Dockerfile chính thức của Zabbix.
+- Cách sửa: thêm `user: root` cho `zabbix-web` trong cả hai file Compose, entrypoint gốc của image vẫn tự hạ quyền cho nginx và php-fpm.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra `zabbix-web` có `user: root`.
+
 ### Sửa lỗi mount file của Coolify (2026-12-24)
 
 - Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.

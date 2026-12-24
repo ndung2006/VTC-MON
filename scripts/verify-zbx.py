@@ -505,6 +505,18 @@ def check_brand():
             check(f"Brand: entrypoint không dùng biến $ chưa escape ({fname})", "LỖI", "Compose nội suy $VAR thành biến môi trường, $f rỗng làm URL tải thành đường dẫn thư mục — mỗi file phải tải bằng lệnh curl riêng, không vòng lặp")
         else:
             check(f"Brand: entrypoint không dùng biến $ chưa escape ({fname})", "ĐẠT", "không còn biến $ trong entrypoint")
+        doc = None
+        try:
+            import yaml  # type: ignore
+            doc = yaml.safe_load(text)
+        except ImportError:
+            doc = None
+        if doc is not None and doc["services"]["zabbix-web"].get("user") == "root":
+            check(f"Brand: zabbix-web chạy bằng root ({fname})", "ĐẠT", "image mặc định chạy UID 1997, không ghi được file brand vào /usr/share/zabbix")
+        elif doc is None:
+            check(f"Brand: zabbix-web chạy bằng root ({fname})", "BỎ QUA", "không có PyYAML để parse, đã kiểm bằng docker compose config ở bước khác")
+        else:
+            check(f"Brand: zabbix-web chạy bằng root ({fname})", "LỖI", "thiếu user: root — entrypoint chạy UID 1997 sẽ lỗi curl 23 khi ghi file brand")
 
 
 def check_web_port_8386():
