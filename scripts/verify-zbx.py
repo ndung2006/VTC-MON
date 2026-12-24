@@ -475,6 +475,30 @@ def check_live():
         check("Media type Telegram đã bật", "LỖI", str(exc)[:200])
 
 
+def check_brand():
+    """Logo và favicon riêng: đủ 6 file brand trong repo, brand.conf.php
+    trỏ đúng 3 logo, entrypoint của zabbix-web tải file brand từ raw
+    GitHub về đúng chỗ trong container trước khi chạy entrypoint gốc."""
+    brand_dir = REPO_ROOT / "zabbix-web" / "brand"
+    for name in ("logo.svg", "logo-sidebar.svg", "logo-compact.svg", "favicon.svg", "favicon.ico", "brand.conf.php"):
+        if (brand_dir / name).is_file():
+            check(f"Brand: có file {name}", "ĐẠT")
+        else:
+            check(f"Brand: có file {name}", "LỖI", f"thiếu zabbix-web/brand/{name}")
+    conf = (brand_dir / "brand.conf.php").read_text(encoding="utf-8") if (brand_dir / "brand.conf.php").is_file() else ""
+    for key in ("BRAND_LOGO", "BRAND_LOGO_SIDEBAR", "BRAND_LOGO_SIDEBAR_COMPACT"):
+        if key in conf:
+            check(f"Brand: brand.conf.php có {key}", "ĐẠT")
+        else:
+            check(f"Brand: brand.conf.php có {key}", "LỖI", f"thiếu {key} trong brand.conf.php")
+    for fname in ("docker-compose.yml", "docker-compose.coolify.yml"):
+        text = (REPO_ROOT / fname).read_text(encoding="utf-8")
+        if "zabbix-web/brand/" in text and "local/conf" in text and "favicon.ico" in text:
+            check(f"Brand: entrypoint tải file brand ({fname})", "ĐẠT", "tải từ raw GitHub về local/conf và favicon.ico về thư mục gốc web")
+        else:
+            check(f"Brand: entrypoint tải file brand ({fname})", "LỖI", "entrypoint chưa tải file brand — logo và favicon không đổi")
+
+
 def check_web_port_8386():
     """Cổng web khó đoán 8386: entrypoint của zabbix-web phải thêm
     listen 8386 vào nginx.conf có sẵn trong image, và KHÔNG còn
@@ -508,6 +532,7 @@ def main():
     check_proxy_buffer()
     check_coolify()
     check_web_port_8386()
+    check_brand()
     check_secrets_hygiene()
     check_csv()
     check_trap_shipper_tls()

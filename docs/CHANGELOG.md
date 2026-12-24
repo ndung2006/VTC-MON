@@ -31,6 +31,13 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 - Cách sửa: ghi nhãn Traefik trực tiếp vào `zabbix-web` trong bản Coolify, mẫu chép theo app vtcsi, router `vtc-mon` cho domain `mon.vtctech.xyz`, cổng 8386, mạng `coolify`, chứng chỉ letsencrypt.
 - `scripts/verify-zbx.py --only-local` — thêm kiểm tra web có nhãn Traefik cho mon.
 
+### Logo và favicon riêng cho web (2026-12-24)
+
+- Dũng gửi 2 file SVG: logo rộng 960x280 và icon vuông 64x64, thay chữ ZABBIX trên trang đăng nhập và thanh bên.
+- Cách làm: `zabbix-web/brand/` giữ 6 file, logo rộng có 2 cỡ hiển thị 228x66 cho trang đăng nhập và 182x53 cho thanh bên mở, icon vuông làm logo 24x24 khi thanh bên thu gọn, `favicon.ico` vẽ lại từ icon bằng PIL đủ 4 cỡ 16/32/48/64, `brand.conf.php` dùng cơ chế rebranding chính thức của Zabbix 7.0.
+- Không mount file từ repo vì Coolify không copy file vào thư mục app trên host, entrypoint của `zabbix-web` trong cả hai file Compose tải file brand từ raw GitHub về `/usr/share/zabbix/local/conf/` và `favicon.ico` về thư mục gốc của web trước khi chạy entrypoint gốc.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra đủ file brand, `brand.conf.php` có đủ 3 khóa logo và entrypoint tải file brand.
+
 ### Sửa lỗi mount file của Coolify (2026-12-24)
 
 - Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.

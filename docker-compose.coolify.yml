@@ -214,7 +214,12 @@ services:
     # vào nginx.conf có sẵn trong image trước khi chạy entrypoint
     # gốc. Giữ nguyên listen 8080 vì healthcheck có sẵn trong
     # image gọi http://localhost:8080/ping.
-    entrypoint: ["/bin/sh", "-c", "grep -q 'listen 8386;' /etc/zabbix/nginx.conf || sed -i 's/listen 8080;/listen 8080;\\n    listen 8386;/' /etc/zabbix/nginx.conf; exec /usr/bin/docker-entrypoint.sh"]
+    # Logo và favicon riêng (zabbix-web/brand/): cùng lý do không
+    # mount file, entrypoint tải 5 file brand từ raw GitHub về
+    # /usr/share/zabbix/local/conf/ và favicon.ico về thư mục gốc
+    # của web trước khi chạy entrypoint gốc. brand.conf.php dùng
+    # cơ chế rebranding chính thức của Zabbix 7.0.
+    entrypoint: ["/bin/sh", "-c", "grep -q 'listen 8386;' /etc/zabbix/nginx.conf || sed -i 's/listen 8080;/listen 8080;\\n    listen 8386;/' /etc/zabbix/nginx.conf; mkdir -p /usr/share/zabbix/local/conf; for f in logo.svg logo-sidebar.svg logo-compact.svg favicon.svg brand.conf.php; do curl -fsSL https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/$f -o /usr/share/zabbix/local/conf/$f; done; curl -fsSL https://raw.githubusercontent.com/ndung2006/VTC-MON/main/zabbix-web/brand/favicon.ico -o /usr/share/zabbix/favicon.ico; exec /usr/bin/docker-entrypoint.sh"]
     depends_on:
       postgres:
         condition: service_healthy
