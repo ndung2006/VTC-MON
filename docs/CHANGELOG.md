@@ -24,6 +24,13 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 - Cách sửa: `zabbix-web` trong bản Coolify đặt `DB_SERVER_HOST` là `zbx-postgres`, tên container này chỉ có trên mạng `zbx-backend` nên không đụng tên nào khác, server không nối mạng coolify nên vẫn dùng `postgres` bình thường.
 - `scripts/verify-zbx.py --only-local` — thêm kiểm tra web nối DB bằng tên `zbx-postgres`.
 
+### Sửa lỗi Traefik không có route cho mon (2026-12-24)
+
+- Sau Redeploy thành công commit `5bc594e`, web hết vòng lặp DB, PHP-FPM ready, gọi thẳng từ proxy tới web bằng tên đã trả về trang Zabbix, nhưng Traefik vẫn trả mon 503.
+- Nguyên nhân: ở chế độ Raw, Coolify deploy file y nguyên và KHÔNG tự gắn nhãn Traefik cho service, kiểm chứng bằng `docker inspect zbx-web` không có nhãn `traefik.*` nào trong khi app vtcsi chạy tốt trên cùng máy có đủ nhãn, và không file nào trong `/data/coolify/proxy/dynamic/` nhắc tới `mon.vtctech.xyz`, nên Traefik không biết route nào tới web và domain rơi về trang 503 mặc định.
+- Cách sửa: ghi nhãn Traefik trực tiếp vào `zabbix-web` trong bản Coolify, mẫu chép theo app vtcsi, router `vtc-mon` cho domain `mon.vtctech.xyz`, cổng 8386, mạng `coolify`, chứng chỉ letsencrypt.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra web có nhãn Traefik cho mon.
+
 ### Sửa lỗi mount file của Coolify (2026-12-24)
 
 - Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.

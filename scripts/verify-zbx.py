@@ -179,6 +179,12 @@ def check_coolify():
             check("Coolify: web nối DB bằng tên zbx-postgres", "ĐẠT", "tránh đụng tên postgres của Coolify trên mạng coolify")
         else:
             check("Coolify: web nối DB bằng tên zbx-postgres", "LỖI", "web đang dùng DB_SERVER_HOST postgres — DNS trên mạng coolify phân giải ra coolify-db, web báo sai mật khẩu")
+        web_labels = [str(v) for v in (web.get("labels") or [])]
+        label_text = " ".join(web_labels)
+        if "traefik.http.routers.vtc-mon-https.rule=Host(`mon.vtctech.xyz`)" in label_text and "traefik.http.services.vtc-mon.loadbalancer.server.port=8386" in label_text and "traefik.docker.network=coolify" in label_text:
+            check("Coolify: web có nhãn Traefik cho mon", "ĐẠT", "route mon.vtctech.xyz tới 8386 qua mạng coolify")
+        else:
+            check("Coolify: web có nhãn Traefik cho mon", "LỖI", "thiếu nhãn Traefik — chế độ Raw không tự gắn nhãn, Traefik không biết route nào tới web, domain rơi về 503")
         server = services.get("zabbix-server", {}) or {}
         server_ports = [str(p) for p in (server.get("ports") or [])]
         if any("10051" in p for p in server_ports):

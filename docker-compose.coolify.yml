@@ -49,6 +49,14 @@
 #      kẹt vòng lặp không khởi động được nginx (gặp thật ngày
 #      24/12/2026). Tên container zbx-postgres chỉ có trên mạng
 #      zbx-backend nên không đụng tên nào khác.
+#   7. zabbix-web PHẢI CÓ NHÃN Traefik trong file này. Ở chế độ
+#      Raw, Coolify deploy file y nguyên và KHÔNG tự gắn nhãn
+#      Traefik cho service, nên Traefik không biết route nào tới
+#      web và domain rơi về trang 503 mặc định dù web đã chạy tốt
+#      (gặp thật ngày 24/12/2026). Nhãn ghi rõ domain
+#      mon.vtctech.xyz, cổng 8386 và mạng coolify để Traefik lấy
+#      đúng IP. Mẫu nhãn chép theo app vtcsi đang chạy tốt trên
+#      cùng máy này.
 #
 # CÀI TRONG COOLIFY: + New Resource -> Application -> GitHub repo
 # ndung2006/VTC-MON, branch main -> Build Pack Docker Compose ->
@@ -248,6 +256,29 @@ services:
       - zbx-backend
       - zbx-front
       - coolify
+    labels:
+      # Nhãn Traefik cho domain mon.vtctech.xyz. Ở chế độ Raw,
+      # Coolify deploy file y nguyên và KHÔNG tự gắn nhãn Traefik
+      # cho service (kiểm chứng ngày 24/12/2026: container
+      # zbx-web không có nhãn traefik.* nào, trong khi app khác
+      # chạy tốt có đủ nhãn), nên Traefik không biết route nào
+      # tới web và domain rơi về trang 503 mặc định. Mẫu nhãn
+      # chép theo app vtcsi đang chạy tốt trên cùng máy này.
+      # traefik.docker.network bắt buộc vì web nối 3 mạng, không
+      # ghi thì Traefik có thể lấy nhầm IP trên mạng nội bộ.
+      - "traefik.enable=true"
+      - "traefik.docker.network=coolify"
+      - "traefik.http.middlewares.vtc-mon-https.redirectscheme.scheme=https"
+      - "traefik.http.routers.vtc-mon-http.entryPoints=http"
+      - "traefik.http.routers.vtc-mon-http.middlewares=vtc-mon-https"
+      - "traefik.http.routers.vtc-mon-http.rule=Host(`mon.vtctech.xyz`)"
+      - "traefik.http.routers.vtc-mon-http.service=vtc-mon"
+      - "traefik.http.routers.vtc-mon-https.entryPoints=https"
+      - "traefik.http.routers.vtc-mon-https.rule=Host(`mon.vtctech.xyz`)"
+      - "traefik.http.routers.vtc-mon-https.service=vtc-mon"
+      - "traefik.http.routers.vtc-mon-https.tls=true"
+      - "traefik.http.routers.vtc-mon-https.tls.certresolver=letsencrypt"
+      - "traefik.http.services.vtc-mon.loadbalancer.server.port=8386"
     # KHÔNG có mục ports: ở đây — cố ý. Cổng 443 đã bị proxy của
     # Coolify chiếm; Coolify route domain tới internal port 8386
     # của service này (cấu hình trong Domains của app, xem
