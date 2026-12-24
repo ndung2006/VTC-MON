@@ -259,7 +259,7 @@ zabbix_export:
                   value: alarm
           trigger_prototypes:
             - uuid: f90d4aa193d5473c8b67d2aa245d07b4
-              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=6'
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.alarm.severity[{#SNMPINDEX}])=6'
               name: 'ProView: critical alarm: {#BRIEFDESC}'
               opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
               priority: DISASTER
@@ -269,7 +269,7 @@ zabbix_export:
               recovery_mode: EXPRESSION
               description: 'A critical-severity alarm is raised on the ProView 7100. Alarm type codes: 2 mpeg2SyncLoss, 3 hardwareFailure, 40 satelliteBERTooHigh, 41 satelliteEbN0TooLow, 83 criticalHighTemperatureDetected, 85 carrierNotDetected, 86 demodulationFailure, 91 programDecodingFailure, 107 inputFailure.'
             - uuid: 9813a288b9fb42e287bdaa580f622a97
-              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=5'
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.alarm.severity[{#SNMPINDEX}])=5'
               name: 'ProView: major alarm: {#BRIEFDESC}'
               opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
               priority: HIGH
@@ -279,7 +279,7 @@ zabbix_export:
               recovery_mode: EXPRESSION
               description: 'A major-severity alarm is raised on the ProView 7100.'
             - uuid: 2731721799a344ae83db0d664ed6458b
-              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=4'
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.alarm.severity[{#SNMPINDEX}])=4'
               name: 'ProView: warning alarm: {#BRIEFDESC}'
               opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
               priority: WARNING
@@ -408,7 +408,7 @@ zabbix_export:
                   value: tuner
           trigger_prototypes:
             - uuid: 0f6ceeb220984833bd92ece0a917a78e
-              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.tuner.cn[{#SNMPINDEX}].avg(5m)}<{$TUNER_CN_MIN}'
+              expression: 'avg(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}],5m)<{$TUNER_CN_MIN}'
               name: 'ProView: tuner {#SNMPINDEX} C/N is low'
               opdata: 'C/N: {ITEM.LASTVALUE1} dB (min {$TUNER_CN_MIN} dB)'
               priority: WARNING
@@ -418,7 +418,7 @@ zabbix_export:
               recovery_mode: EXPRESSION
               description: 'C/N of a ProView tuner is below the minimum. Check the satellite link and the dish pointing.'
             - uuid: e832839c5cfe4c70a255853859a7656f
-              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.tuner.margin[{#SNMPINDEX}].last()}<{$TUNER_MARGIN_MIN}'
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.margin[{#SNMPINDEX}])<{$TUNER_MARGIN_MIN}'
               name: 'ProView: tuner {#SNMPINDEX} margin is low'
               opdata: 'Margin: {ITEM.LASTVALUE1} dB (min {$TUNER_MARGIN_MIN} dB)'
               priority: HIGH
@@ -461,7 +461,7 @@ zabbix_export:
 
   triggers:
     - uuid: b52e5d4e14f342dfb58146df075ed43b
-      expression: '{VTC Harmonic ProView 7100 by SNMP:icmpping.last()}=0'
+      expression: 'last(/VTC Harmonic ProView 7100 by SNMP/icmpping)=0'
       name: 'ProView: device is unreachable (ICMP)'
       opdata: 'Last ping: {ITEM.LASTVALUE1}'
       priority: HIGH
@@ -471,7 +471,7 @@ zabbix_export:
       recovery_mode: EXPRESSION
       description: 'The ProView 7100 does not answer ICMP ping.'
     - uuid: 83497f745c9947d2af5c1199b823c743
-      expression: '{VTC Harmonic ProView 7100 by SNMP:icmppingloss.avg(5m)}>{$ICMP_LOSS_WARN}'
+      expression: 'avg(/VTC Harmonic ProView 7100 by SNMP/icmppingloss,5m)>{$ICMP_LOSS_WARN}'
       name: 'ProView: ICMP packet loss is high'
       opdata: 'Loss (5m avg): {ITEM.LASTVALUE1} %'
       priority: WARNING
@@ -481,7 +481,7 @@ zabbix_export:
       recovery_mode: EXPRESSION
       description: 'ICMP packet loss averaged over 5 minutes is above the {$ICMP_LOSS_WARN} macro (default 20%).'
     - uuid: 680ab35470594e7bb328e3da7bcdaf59
-      expression: '{VTC Harmonic ProView 7100 by SNMP:proview.system.uptime[sysUpTime.0].nodata(5m)}=1'
+      expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.system.uptime[sysUpTime.0],5m)=1'
       name: 'ProView: SNMP is not responding'
       opdata: 'No sysUpTime value for 5 minutes.'
       priority: HIGH

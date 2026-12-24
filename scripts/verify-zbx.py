@@ -601,6 +601,17 @@ def check_template_proview():
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
     else:
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
+    # Biểu thức trigger phải dùng cú pháp hàm mới của Zabbix 7.0
+    # (last(/HOST/KEY), avg(/HOST/KEY,5m)), không dùng cú pháp cũ
+    # {HOST:KEY.last()} — import lần 6 lỗi 'incorrect expression'
+    # (20:26 ngày 24/12/2026). Đối chiếu template chính thức
+    # Dell iDRAC by SNMP của Zabbix 7.0.
+    old_expr = re.findall(r"(?m)^\s+expression: '.*\{VTC[^']*\.(\w+)\(", text)
+    new_expr = re.findall(r"(?m)^\s+expression: '(\w+)\(/VTC", text)
+    if not old_expr and len(new_expr) == 8:
+        check("Template ProView 7100: biểu thức trigger cú pháp 7.0", "ĐẠT", f"8 biểu thức dạng hàm mới: {sorted(set(new_expr))}")
+    else:
+        check("Template ProView 7100: biểu thức trigger cú pháp 7.0", "LỖI", f"còn cú pháp cũ: {old_expr}; dạng mới: {len(new_expr)}/8")
     # Lifetime của discovery rule đổi ra giây phải là 0 hoặc >= 3600
     # (1 giờ): import lần 5 lỗi 'Invalid parameter "/1/lifetime":
     # value must be one of 0, 3600-788400000' vì lifetime 30m chỉ
