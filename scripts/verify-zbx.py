@@ -578,6 +578,34 @@ def check_template_proview():
         check("Template ProView 7100: ngưỡng là macro", "ĐẠT", "ngưỡng mất gói ICMP dùng {$ICMP_LOSS_WARN}")
     else:
         check("Template ProView 7100: ngưỡng là macro", "LỖI", "ngưỡng mất gói ICMP không dùng macro")
+    # Zabbix 7.0 (C70XmlValidator): template KHÔNG có tag triggers/graphs —
+    # triggers và graphs là phần tử TOP-LEVEL của zabbix_export. Import
+    # 24/12/2026 lỗi "unexpected tag triggers" vì file cũ đặt 2 tag này
+    # trong template. Kiểm tra bằng thụt đầu dòng: trong template là 6
+    # khoảng trắng, top-level là 2 khoảng trắng.
+    nested = "\n      triggers:" in text or "\n      graphs:" in text
+    top = "\n  triggers:" in text and "\n  graphs:" in text
+    if not nested and top:
+        check("Template ProView 7100: triggers/graphs ở top-level (Zabbix 7.0)", "ĐẠT", "không còn triggers/graphs lồng trong template")
+    else:
+        check("Template ProView 7100: triggers/graphs ở top-level (Zabbix 7.0)", "LỖI", "triggers/graphs còn lồng trong template hoặc thiếu ở top-level")
+    # Tuner C/N, Eb/No, Margin (bảng scCmnPorts, cột .5/.6/.9 x100, chia
+    # 100 ở preprocessing): mapping đối chiếu web UI ProView 24/12/2026
+    # (.72 tuner1 15.27/11.79/7.36 khớp web UI 15.29/11.80/7.38).
+    tuner_base = "1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1"
+    tuner_ok = (
+        "key: proview.tuners.discovery" in text
+        and f"get[{tuner_base}.5.{{#SNMPINDEX}}]" in text
+        and f"get[{tuner_base}.6.{{#SNMPINDEX}}]" in text
+        and f"get[{tuner_base}.9.{{#SNMPINDEX}}]" in text
+        and "MULTIPLIER" in text
+        and "{$TUNER_CN_MIN}" in text
+        and "{$TUNER_MARGIN_MIN}" in text
+    )
+    if tuner_ok:
+        check("Template ProView 7100: tuner C/N, Eb/No, Margin (LLD)", "ĐẠT", "discovery proview.tuners.discovery + 3 item prototype x100 chia 100 + ngưỡng macro")
+    else:
+        check("Template ProView 7100: tuner C/N, Eb/No, Margin (LLD)", "LỖI", "thiếu discovery tuner, OID cột .5/.6/.9, MULTIPLIER 0.01 hoặc macro ngưỡng")
 
 
 def main():

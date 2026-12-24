@@ -26,11 +26,23 @@ zabbix_export:
           86 demodulationFailure, 107 inputFailure.
         - Configured SNMP trap destinations (read-only, to verify the
           device sends traps to the Zabbix server).
+        - Tuner signal per tuner via LLD: Eb/No, margin and C/N in dB,
+          with trigger prototypes for low C/N and low margin.
+
+        Tuner columns (scCmnPorts table, found by matching live
+        values against the ProView web UI on 2026-12-24): Eb/No x100
+        in column .5, margin x100 in column .6, C/N x100 in column
+        .9, one row per tuner (index 289406977-980 = tuners 1-4).
+        Values are divided by 100 in preprocessing. Cross-check
+        2026-12-24: .72 tuner1 C/N 15.27 / Eb/No 11.79 / margin
+        7.36 vs web UI 15.29 / 11.80 / 7.38; .83 tuners 1 and 3
+        both 17.43 / 14.04 / 9.52. Only tuners with C/N above 0
+        are discovered.
 
         Known gaps (no OID in the shipped MIBs, left out on purpose):
-        - No numeric OID for input lock, C/N, BER or output bitrate.
+        - No numeric OID for input lock, BER or output bitrate.
           The shipped MIBs are the Harmonic COMMON branch only; the
-          ProView-specific port MIB is not in the zip. Lock/CN/BER
+          ProView-specific port MIB is not in the zip. Lock/BER
           problems are visible indirectly as raised alarms (types
           2/40/41/85/86/107 above) and as traps scCmnAlarmOn/Off.
         - No numeric OID for temperature or fan speed. Over-temperature
@@ -47,6 +59,12 @@ zabbix_export:
         - macro: '{$ICMP_LOSS_WARN}'
           value: '20'
           description: 'ICMP packet loss (%) above which the high-loss trigger fires.'
+        - macro: '{$TUNER_CN_MIN}'
+          value: '10'
+          description: 'C/N (dB) below which the low-C/N trigger prototype fires. Initial value, tune with KTCN operating thresholds.'
+        - macro: '{$TUNER_MARGIN_MIN}'
+          value: '0'
+          description: 'Link margin (dB) below which the low-margin trigger prototype fires. A negative margin means the tuner is below its operating threshold.'
       valuemaps:
         - uuid: 8ab756ec-51f5-4c51-a9ba-082614331452
           name: 'ProView alarm severity'
@@ -319,62 +337,200 @@ zabbix_export:
               tags:
                 - tag: component
                   value: trap
-      triggers:
-        - uuid: b52e5d4e-14f3-42df-b581-46df075ed43b
-          expression: '{VTC Harmonic ProView 7100 by SNMP:icmpping.last()}=0'
-          name: 'ProView: device is unreachable (ICMP)'
-          opdata: 'Last ping: {ITEM.LASTVALUE1}'
-          priority: HIGH
+        - uuid: b97ddf0b-e0d2-49c9-b8ab-9c89768f5369
+          name: 'ProView: Tuner signal discovery'
+          type: SNMP_AGENT
+          snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.9]'
+          key: proview.tuners.discovery
+          delay: 1m
+          lifetime: 30m
           status: ENABLED
-          type: SINGLE
-          manual_close: 'NO'
-          recovery_mode: EXPRESSION
-          description: 'The ProView 7100 does not answer ICMP ping.'
-        - uuid: 83497f74-5c99-47d2-af5c-1199b823c743
-          expression: '{VTC Harmonic ProView 7100 by SNMP:icmppingloss.avg(5m)}>{$ICMP_LOSS_WARN}'
-          name: 'ProView: ICMP packet loss is high'
-          opdata: 'Loss (5m avg): {ITEM.LASTVALUE1} %'
-          priority: WARNING
-          status: ENABLED
-          type: SINGLE
-          manual_close: 'NO'
-          recovery_mode: EXPRESSION
-          description: 'ICMP packet loss averaged over 5 minutes is above the {$ICMP_LOSS_WARN} macro (default 20%).'
-        - uuid: 680ab354-7059-4e7b-b328-e3da7bcdaf59
-          expression: '{VTC Harmonic ProView 7100 by SNMP:proview.system.uptime[sysUpTime.0].nodata(5m)}=1'
-          name: 'ProView: SNMP is not responding'
-          opdata: 'No sysUpTime value for 5 minutes.'
-          priority: HIGH
-          status: ENABLED
-          type: SINGLE
-          manual_close: 'NO'
-          recovery_mode: EXPRESSION
-          description: 'No SNMP value received for 5 minutes. Either SNMP is down on the device, the community is wrong, or the network path to the device is broken.'
-      graphs:
-        - uuid: 855fc069-2220-4f61-a978-a69530d31350
-          name: 'ProView: ICMP response time'
-          width: 900
-          height: 200
-          yaxismin: 0
-          yaxismax: 100
-          show_work_period: true
-          show_triggers: true
-          type: NORMAL
-          show_legend: true
-          show_3d: false
-          percent_left: 0
-          percent_right: 0
-          ymin_type: CALCULATED
-          ymax_type: CALCULATED
-          ymin_item_1: 0
-          ymax_item_1: 0
-          graph_items:
-            - sortorder: 0
-              drawtype: LINE
-              color: '00CC00'
-              yaxisside: LEFT
-              calc_fnc: AVG
-              type: SIMPLE
-              item:
-                host: 'VTC Harmonic ProView 7100 by SNMP'
-                key: icmppingsec
+          description: 'Discovers tuners of the ProView 7100 from the scCmnPorts table (HVN-CMN-MIB branch scCmnPorts, no per-port MIB in the shipped files). Discovery walks the C/N column (.9); only rows with C/N above 0 are kept, so idle tuners are not discovered. Column mapping verified against the ProView web UI on 2026-12-24: .5 Eb/No x100, .6 margin x100, .9 C/N x100, rows 289406977-980 are tuners 1-4.'
+          filter:
+            conditions:
+              - macro: '{#SNMPVALUE}'
+                value: '^0$'
+                operator: NOT_MATCHES_REGEX
+          item_prototypes:
+            - uuid: 5c692240-bdc9-4b10-b948-345acf5238f7
+              name: 'ProView: Tuner Eb/No [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.5.{#SNMPINDEX}]'
+              key: 'proview.tuner.ebno[{#SNMPINDEX}]'
+              history: 30d
+              trends: 365d
+              status: ENABLED
+              value_type: FLOAT
+              units: dB
+              description: 'Eb/No of the tuner in dB. Raw SNMP value is Eb/No x100, divided by 100 in preprocessing. Column .5 of the scCmnPorts table.'
+              preprocessing:
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.01'
+              tags:
+                - tag: component
+                  value: tuner
+            - uuid: 0944dfb2-2242-4d2c-9400-77f59a9165ea
+              name: 'ProView: Tuner margin [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.6.{#SNMPINDEX}]'
+              key: 'proview.tuner.margin[{#SNMPINDEX}]'
+              history: 30d
+              trends: 365d
+              status: ENABLED
+              value_type: FLOAT
+              units: dB
+              description: 'Link margin of the tuner in dB. Raw SNMP value is margin x100, divided by 100 in preprocessing. Column .6 of the scCmnPorts table.'
+              preprocessing:
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.01'
+              tags:
+                - tag: component
+                  value: tuner
+            - uuid: f3a33d64-6da3-4f79-9e33-1dce082fc17f
+              name: 'ProView: Tuner C/N [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.9.{#SNMPINDEX}]'
+              key: 'proview.tuner.cn[{#SNMPINDEX}]'
+              history: 30d
+              trends: 365d
+              status: ENABLED
+              value_type: FLOAT
+              units: dB
+              description: 'C/N of the tuner in dB. Raw SNMP value is C/N x100, divided by 100 in preprocessing. Column .9 of the scCmnPorts table.'
+              preprocessing:
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.01'
+              tags:
+                - tag: component
+                  value: tuner
+          trigger_prototypes:
+            - uuid: 0f6ceeb2-2098-4833-bd92-ece0a917a78e
+              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.tuner.cn[{#SNMPINDEX}].avg(5m)}<{$TUNER_CN_MIN}'
+              name: 'ProView: tuner {#SNMPINDEX} C/N is low'
+              opdata: 'C/N: {ITEM.LASTVALUE1} dB (min {$TUNER_CN_MIN} dB)'
+              priority: WARNING
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'C/N of a ProView tuner is below the minimum. Check the satellite link and the dish pointing.'
+            - uuid: e832839c-5cfe-4c70-a255-853859a7656f
+              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.tuner.margin[{#SNMPINDEX}].last()}<{$TUNER_MARGIN_MIN}'
+              name: 'ProView: tuner {#SNMPINDEX} margin is low'
+              opdata: 'Margin: {ITEM.LASTVALUE1} dB (min {$TUNER_MARGIN_MIN} dB)'
+              priority: HIGH
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'Link margin of a ProView tuner is below the minimum. A negative margin means the tuner is below its operating threshold.'
+          graph_prototypes:
+            - uuid: 46d0efd7-286a-4773-8300-b2e817ee8db5
+              name: 'ProView: Tuner {#SNMPINDEX} signal'
+              width: 900
+              height: 200
+              yaxismin: 0
+              yaxismax: 100
+              show_work_period: true
+              show_triggers: true
+              type: NORMAL
+              show_legend: true
+              show_3d: false
+              percent_left: 0
+              percent_right: 0
+              ymin_type_1: CALCULATED
+              ymin_item_1: 0
+              ymax_type_1: CALCULATED
+              ymax_item_1: 0
+              graph_items:
+                - sortorder: 0
+                  drawtype: LINE
+                  color: '00CC00'
+                  yaxisside: LEFT
+                  calc_fnc: AVG
+                  type: SIMPLE
+                  item:
+                    host: 'VTC Harmonic ProView 7100 by SNMP'
+                    key: 'proview.tuner.cn[{#SNMPINDEX}]'
+                - sortorder: 1
+                  drawtype: LINE
+                  color: '0000CC'
+                  yaxisside: LEFT
+                  calc_fnc: AVG
+                  type: SIMPLE
+                  item:
+                    host: 'VTC Harmonic ProView 7100 by SNMP'
+                    key: 'proview.tuner.ebno[{#SNMPINDEX}]'
+                - sortorder: 2
+                  drawtype: LINE
+                  color: 'CC0000'
+                  yaxisside: LEFT
+                  calc_fnc: AVG
+                  type: SIMPLE
+                  item:
+                    host: 'VTC Harmonic ProView 7100 by SNMP'
+                    key: 'proview.tuner.margin[{#SNMPINDEX}]'
+
+  triggers:
+    - uuid: b52e5d4e-14f3-42df-b581-46df075ed43b
+      expression: '{VTC Harmonic ProView 7100 by SNMP:icmpping.last()}=0'
+      name: 'ProView: device is unreachable (ICMP)'
+      opdata: 'Last ping: {ITEM.LASTVALUE1}'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'The ProView 7100 does not answer ICMP ping.'
+    - uuid: 83497f74-5c99-47d2-af5c-1199b823c743
+      expression: '{VTC Harmonic ProView 7100 by SNMP:icmppingloss.avg(5m)}>{$ICMP_LOSS_WARN}'
+      name: 'ProView: ICMP packet loss is high'
+      opdata: 'Loss (5m avg): {ITEM.LASTVALUE1} %'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'ICMP packet loss averaged over 5 minutes is above the {$ICMP_LOSS_WARN} macro (default 20%).'
+    - uuid: 680ab354-7059-4e7b-b328-e3da7bcdaf59
+      expression: '{VTC Harmonic ProView 7100 by SNMP:proview.system.uptime[sysUpTime.0].nodata(5m)}=1'
+      name: 'ProView: SNMP is not responding'
+      opdata: 'No sysUpTime value for 5 minutes.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'No SNMP value received for 5 minutes. Either SNMP is down on the device, the community is wrong, or the network path to the device is broken.'
+
+  graphs:
+    - uuid: 855fc069-2220-4f61-a978-a69530d31350
+      name: 'ProView: ICMP response time'
+      width: 900
+      height: 200
+      yaxismin: 0
+      yaxismax: 100
+      show_work_period: true
+      show_triggers: true
+      type: NORMAL
+      show_legend: true
+      show_3d: false
+      percent_left: 0
+      percent_right: 0
+      ymin_type_1: CALCULATED
+      ymax_type_1: CALCULATED
+      ymin_item_1: 0
+      ymax_item_1: 0
+      graph_items:
+        - sortorder: 0
+          drawtype: LINE
+          color: '00CC00'
+          yaxisside: LEFT
+          calc_fnc: AVG
+          type: SIMPLE
+          item:
+            host: 'VTC Harmonic ProView 7100 by SNMP'
+            key: icmppingsec
