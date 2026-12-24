@@ -199,7 +199,7 @@ zabbix_export:
           snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.9,{#SEVERITY},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.13,{#BRIEFDESC},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.11,{#FULLDESC},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.12,{#IFINDEX},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.2,{#PHYSINDEX},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.1]'
           key: proview.alarms.discovery
           delay: 1m
-          lifetime: 30m
+          lifetime: 1h
           status: ENABLED
           description: 'Discovers rows of scCmnRaisedAlarmsTable (HVN-CMN-SYS-REPORTING-MIB). Each row is one active alarm. When an alarm clears, its row disappears and the discovered items are removed after the 30m lifetime, which also resolves the problem.'
           item_prototypes:
@@ -343,7 +343,7 @@ zabbix_export:
           snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.9]'
           key: proview.tuners.discovery
           delay: 1m
-          lifetime: 30m
+          lifetime: 1h
           status: ENABLED
           description: 'Discovers tuners of the ProView 7100 from the scCmnPorts table (HVN-CMN-MIB branch scCmnPorts, no per-port MIB in the shipped files). Discovery walks the C/N column (.9); only rows with C/N above 0 are kept, so idle tuners are not discovered. Column mapping verified against the ProView web UI on 2026-12-24: .5 Eb/No x100, .6 margin x100, .9 C/N x100, rows 289406977-980 are tuners 1-4.'
           filter:

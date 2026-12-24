@@ -601,6 +601,22 @@ def check_template_proview():
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
     else:
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
+    # Lifetime của discovery rule đổi ra giây phải là 0 hoặc >= 3600
+    # (1 giờ): import lần 5 lỗi 'Invalid parameter "/1/lifetime":
+    # value must be one of 0, 3600-788400000' vì lifetime 30m chỉ
+    # bằng 1800 giây (20:06 ngày 24/12/2026). Quy tắc: lifetime tối
+    # thiểu 1h (alarm/tuner), trapdest giữ 30d.
+    def to_seconds(v):
+        m = re.fullmatch(r"(\d+)([smhdw])", v.strip())
+        if not m:
+            return None
+        return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+    lifetimes = re.findall(r"(?m)^\s+lifetime: (\S+)\s*$", text)
+    bad_life = [v for v in lifetimes if (s := to_seconds(v)) is None or not (s == 0 or 3600 <= s <= 788400000)]
+    if lifetimes and not bad_life:
+        check("Template ProView 7100: lifetime discovery rule >= 1h", "ĐẠT", f"{lifetimes}")
+    else:
+        check("Template ProView 7100: lifetime discovery rule >= 1h", "LỖI", f"lifetime sai: {bad_life}")
     # UUID trong file export Zabbix 7.0 là 32 ký tự hex KHÔNG gạch nối
     # (dạng uuid4 có gạch nối dài 36 ký tự bị lỗi import
     # 'Invalid parameter "/1/uuid": must be 32 characters long',
