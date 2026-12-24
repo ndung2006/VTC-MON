@@ -78,6 +78,8 @@
 
 - Chế độ Raw giữ đúng ba mạng `zbx-backend`, `zbx-front` và `zbx-lan`.
 
+- Chế độ Raw KHÔNG tự gắn service vào mạng của proxy, nên service `zabbix-web` phải tự nối mạng `coolify` trong file Compose, nếu không proxy gọi tới 8386 không được và domain trả 503 dù web trong container trả 200.
+
 ## Nhập biến môi trường
 
 - Mở app rồi vào Environment Variables.

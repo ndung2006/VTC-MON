@@ -32,6 +32,15 @@
 #      đối phân giải từ đó. Thư mục data/ do Coolify tạo khi
 #      deploy; mibs/ và ssl/ chỉ có README trong git — MIB và
 #      chứng chỉ phải đưa lên host sau (xem hướng dẫn Coolify).
+#   5. zabbix-web PHẢI NỐI MẠNG coolify (external). Coolify chạy
+#      Compose ở chế độ Raw, tức deploy file y nguyên và KHÔNG tự
+#      gắn service vào mạng của proxy. Proxy của Coolify
+#      (coolify-proxy) chỉ gọi được container nào chung mạng với
+#      nó. Bản đầu web chỉ ở zbx-backend + zbx-front, proxy gọi
+#      tới 8386 không được, mon.vtctech.xyz trả 503 dù web trong
+#      container trả 200 (gặp thật ngày 24/12/2026). Nối web vào
+#      mạng coolify có sẵn trên host để proxy tới được 8386.
+#      Chỉ web cần mạng này, các service khác giữ nguyên.
 #
 # CÀI TRONG COOLIFY: + New Resource -> Application -> GitHub repo
 # ndung2006/VTC-MON, branch main -> Build Pack Docker Compose ->
@@ -215,8 +224,12 @@ services:
       # 8443 (HTTPS nội bộ, bản CLI dùng 443:8443).
       - ./ssl:/etc/ssl/nginx:ro
     networks:
+      # Mạng coolify: proxy của Coolify chỉ gọi được container
+      # chung mạng với nó. Chế độ Raw không tự gắn mạng này, nên
+      # phải khai rõ ở đây (xem điểm 5 ở đầu file).
       - zbx-backend
       - zbx-front
+      - coolify
     # KHÔNG có mục ports: ở đây — cố ý. Cổng 443 đã bị proxy của
     # Coolify chiếm; Coolify route domain tới internal port 8386
     # của service này (cấu hình trong Domains của app, xem
@@ -350,6 +363,9 @@ networks:
     internal: true
   zbx-front:
   zbx-lan:
+  # Mạng có sẵn do Coolify tạo, proxy của Coolify đang ở đó.
+  coolify:
+    external: true
 
 volumes:
   zbx-snmptraps:

@@ -167,6 +167,13 @@ def check_coolify():
             check("Coolify: web không mount file nginx.conf", "LỖI", "còn mount ./zabbix-web/nginx.conf — Coolify tạo thành thư mục, container lỗi mount")
         else:
             check("Coolify: web không mount file nginx.conf", "ĐẠT", "cổng 8386 do entrypoint thêm, không mount file")
+        web_networks = [str(n) for n in (web.get("networks") or [])]
+        top_networks = data.get("networks", {}) or {}
+        coolify_net = top_networks.get("coolify", {}) or {}
+        if "coolify" in web_networks and coolify_net.get("external") is True:
+            check("Coolify: web nối mạng coolify", "ĐẠT", "proxy Coolify chung mạng với web nên gọi được 8386")
+        else:
+            check("Coolify: web nối mạng coolify", "LỖI", "web chưa nối mạng coolify (external) — proxy gọi tới 8386 không được, domain trả 503")
         server = services.get("zabbix-server", {}) or {}
         server_ports = [str(p) for p in (server.get("ports") or [])]
         if any("10051" in p for p in server_ports):

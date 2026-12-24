@@ -10,6 +10,13 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 - `scripts/verify-zbx.py --only-local` — thêm kiểm tra cổng 8386 và kiểm tra không còn mount file nào cho web.
 - `docs/huong-dan-cai-dat-coolify.md` và `README.md` — internal port của domain là 8386.
 
+### Sửa lỗi proxy không tới được web (2026-12-24)
+
+- Sau Redeploy thành công commit `44f3ab8`, web trong container nghe 8386 và trả 200, nhưng Traefik trả `mon.vtctech.xyz` 503 trong khi `tsht.vtctech.xyz` vẫn 200, hai route tunnel giống hệt nhau nên tunnel không phải nguyên nhân.
+- Nguyên nhân: `zbx-web` chỉ ở hai mạng `vtc-zabbix_zbx-backend` và `vtc-zabbix_zbx-front`, không chung mạng nào với `coolify-proxy`, mà proxy chỉ gọi được container chung mạng với nó, chế độ Raw lại không tự gắn mạng.
+- Cách sửa: `zabbix-web` trong bản Coolify nối thêm mạng `coolify` dạng external, các service khác giữ nguyên.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra web nối mạng coolify.
+
 ### Sửa lỗi mount file của Coolify (2026-12-24)
 
 - Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.
@@ -21,8 +28,8 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 
 ### Chưa xong
 
-- Đặt file `vector.toml` thật lên host rồi Redeploy, sau đó mở lại `https://mon.vtctech.xyz` để kiểm tra và xem log của trap-shipper.
-- Lỗi `no available server` trên tunnel vẫn chưa có lời giải, đổi cổng một mình chưa chắc đã sửa được, cần quay lại so sánh route Cloudflare sau khi web chạy lại được.
+- Đặt file `vector.toml` thật lên host rồi Redeploy đã xong: Redeploy commit `44f3ab8` thành công 02m40s, cả 6 container Started, trap-shipper chạy tốt và đang chuyển trap, không còn lỗi Vector.
+- Lỗi `no available server` trên `mon.vtctech.xyz` vẫn chưa sửa xong vì nguyên nhân thật là proxy không chung mạng với web, xem mục sửa lỗi proxy ngay trên đây, cần push bản này rồi Redeploy lại mới biết.
 
 ## Gói bảo mật (2026-12-24)
 
