@@ -6,14 +6,23 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 
 ### Thêm mới
 
-- `zabbix-web/nginx.conf` — bản gốc của image `zabbix-web-nginx-pgsql:ubuntu-7.0.33`, chỉ thêm `listen 8386`, giữ nguyên `listen 8080` vì healthcheck có sẵn trong image gọi `http://localhost:8080/ping`. Cổng 8443 HTTPS vẫn sống ở `nginx_ssl.conf` riêng, bản CLI vẫn dùng `443:8443` như cũ.
-- `docker-compose.yml` và `docker-compose.coolify.yml` — mount `./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro` cho service `zabbix-web`. Entrypoint của image symlink file này vào nginx nên cấu hình có hiệu lực khi container khởi động.
-- `scripts/verify-zbx.py --only-local` — thêm kiểm tra cổng 8386: file nginx.conf tồn tại, nghe cả 8386 và 8080, bản Coolify mount đúng file vào container.
-- `docs/huong-dan-cai-dat-coolify.md` và `README.md` — internal port của domain đổi từ 8443 sang 8386.
+- Cổng web khó đoán 8386 cho service `zabbix-web`, Coolify route domain `mon.vtctech.xyz` tới internal port 8386.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra cổng 8386 và kiểm tra không còn mount file nào cho web.
+- `docs/huong-dan-cai-dat-coolify.md` và `README.md` — internal port của domain là 8386.
+
+### Sửa lỗi mount file của Coolify (2026-12-24)
+
+- Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.
+- Kiểm chứng trên host: thư mục app `/data/coolify/applications/tqdkztmp180wpfzzoyzzrhug/` không phải bản clone đầy đủ của repo, không có `.git`, không có `docs/` hay `scripts/`, các thư mục `./ssl` và `./mibs` trống hoàn toàn dù trong repo có README.
+- Cách sửa cho web: bỏ hẳn mount file, entrypoint của `zabbix-web` thêm `listen 8386` vào nginx.conf có sẵn trong image bằng sed rồi mới chạy entrypoint gốc, giữ nguyên `listen 8080` vì healthcheck có sẵn trong image gọi `http://localhost:8080/ping`, cổng 8443 HTTPS vẫn sống ở `nginx_ssl.conf` riêng, bản CLI vẫn dùng `443:8443` như cũ.
+- File `zabbix-web/nginx.conf` trong repo đã xóa vì không còn mount nào dùng tới.
+- Cùng lỗi mount file còn gặp ở `./trap-shipper/vector.toml`, trên host nó cũng bị tạo thành thư mục nên Vector không đọc được cấu hình từ lần deploy đầu, phải đặt file thật lên host bằng tay rồi Redeploy, xem mục mới trong hướng dẫn Coolify.
+- Cổng UDP 162 đã kiểm chứng trên host: `docker-proxy` nghe trên `0.0.0.0:162`, trap vào được, lần `ss` trước không thấy chỉ vì container vừa tạo lại.
 
 ### Chưa xong
 
-- Đổi internal port của domain `mon.vtctech.xyz` trong Coolify sang 8386 rồi Redeploy, sau đó mở lại `https://mon.vtctech.xyz` để kiểm tra. Lần đổi 8443 sang 8080 trước đó không sửa được lỗi `no available server`, log `zbx-web` không có request nào tới được nginx, nên đổi cổng một mình chưa chắc đã sửa được lỗi tunnel.
+- Đặt file `vector.toml` thật lên host rồi Redeploy, sau đó mở lại `https://mon.vtctech.xyz` để kiểm tra và xem log của trap-shipper.
+- Lỗi `no available server` trên tunnel vẫn chưa có lời giải, đổi cổng một mình chưa chắc đã sửa được, cần quay lại so sánh route Cloudflare sau khi web chạy lại được.
 
 ## Gói bảo mật (2026-12-24)
 

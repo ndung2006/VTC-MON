@@ -154,6 +154,15 @@ services:
     image: zabbix/zabbix-web-nginx-pgsql:ubuntu-7.0.33
     container_name: zbx-web
     restart: unless-stopped
+    # Cổng web khó đoán 8386: KHÔNG mount file nginx.conf từ repo
+    # vì Coolify không copy file từ repo vào thư mục app trên host
+    # mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker sẽ tạo
+    # nginx.conf thành thư mục và container lỗi mount (gặp thật
+    # ngày 24/12/2026). Thay vào đó, entrypoint thêm listen 8386
+    # vào nginx.conf có sẵn trong image trước khi chạy entrypoint
+    # gốc. Giữ nguyên listen 8080 vì healthcheck có sẵn trong
+    # image gọi http://localhost:8080/ping.
+    entrypoint: ["/bin/sh", "-c", "grep -q 'listen 8386;' /etc/zabbix/nginx.conf || sed -i 's/listen 8080;/listen 8080;\\n    listen 8386;/' /etc/zabbix/nginx.conf; exec /usr/bin/docker-entrypoint.sh"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -177,10 +186,6 @@ services:
       # Nếu chưa có cert, image tự sinh cert tự ký để chạy thử —
       # KHÔNG dùng cert tự sinh đó cho vận hành thật.
       - ./ssl:/etc/ssl/nginx:ro
-      # Cổng web khó đoán 8386: ./zabbix-web/nginx.conf (bản gốc
-      # của image 7.0.33, chỉ thêm listen 8386, giữ nguyên 8080
-      # cho healthcheck có sẵn trong image).
-      - ./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro
     networks:
       - zbx-backend
       - zbx-front

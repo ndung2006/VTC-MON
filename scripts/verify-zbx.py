@@ -163,10 +163,10 @@ def check_coolify():
         else:
             check("Coolify: web không publish 443", "ĐẠT", "Coolify route domain tới internal port 8386")
         web_volumes = [str(v) for v in (web.get("volumes") or [])]
-        if any("zabbix-web/nginx.conf" in v and "/etc/zabbix/nginx.conf" in v for v in web_volumes):
-            check("Coolify: web mount nginx.conf cổng 8386", "ĐẠT", "zabbix-web/nginx.conf mount vào /etc/zabbix/nginx.conf")
+        if any("zabbix-web/nginx.conf" in v for v in web_volumes):
+            check("Coolify: web không mount file nginx.conf", "LỖI", "còn mount ./zabbix-web/nginx.conf — Coolify tạo thành thư mục, container lỗi mount")
         else:
-            check("Coolify: web mount nginx.conf cổng 8386", "LỖI", "thiếu mount ./zabbix-web/nginx.conf:/etc/zabbix/nginx.conf:ro — domain internal port 8386 sẽ không có gì nghe")
+            check("Coolify: web không mount file nginx.conf", "ĐẠT", "cổng 8386 do entrypoint thêm, không mount file")
         server = services.get("zabbix-server", {}) or {}
         server_ports = [str(p) for p in (server.get("ports") or [])]
         if any("10051" in p for p in server_ports):
@@ -458,23 +458,26 @@ def check_live():
 
 
 def check_web_port_8386():
-    """Cổng web khó đoán 8386: zabbix-web/nginx.conf phải nghe cả
-    8386 (Coolify route domain tới đó) và 8080 (healthcheck có sẵn
-    trong image gọi http://localhost:8080/ping)."""
-    path = REPO_ROOT / "zabbix-web" / "nginx.conf"
-    if not path.is_file():
-        check("Web: zabbix-web/nginx.conf tồn tại", "LỖI", "không thấy file")
-        return
-    text = path.read_text(encoding="utf-8")
-    check("Web: zabbix-web/nginx.conf tồn tại", "ĐẠT")
-    if "listen 8386;" in text:
-        check("Web: nginx nghe cổng 8386", "ĐẠT", "Coolify route domain tới internal port 8386")
+    """Cổng web khó đoán 8386: entrypoint của zabbix-web phải thêm
+    listen 8386 vào nginx.conf có sẵn trong image, và KHÔNG còn
+    mount file ./zabbix-web/nginx.conf nữa. Coolify không copy file
+    từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho
+    đường dẫn mount, Docker sẽ tạo nginx.conf thành thư mục và
+    container lỗi mount (gặp thật ngày 24/12/2026)."""
+    for fname in ("docker-compose.yml", "docker-compose.coolify.yml"):
+        text = (REPO_ROOT / fname).read_text(encoding="utf-8")
+        if "listen 8386" in text and "docker-entrypoint.sh" in text:
+            check(f"Web: entrypoint thêm cổng 8386 ({fname})", "ĐẠT", "sed thêm listen 8386 rồi chạy entrypoint gốc")
+        else:
+            check(f"Web: entrypoint thêm cổng 8386 ({fname})", "LỖI", "thiếu entrypoint thêm listen 8386")
+        if "zabbix-web/nginx.conf" in text:
+            check(f"Web: không mount file nginx.conf ({fname})", "LỖI", "còn mount ./zabbix-web/nginx.conf — Coolify tạo thành thư mục, container lỗi mount")
+        else:
+            check(f"Web: không mount file nginx.conf ({fname})", "ĐẠT", "không còn mount file, cổng 8386 do entrypoint thêm")
+    if (REPO_ROOT / "zabbix-web" / "nginx.conf").exists():
+        check("Web: file zabbix-web/nginx.conf đã xóa", "LỖI", "file còn trong repo nhưng không còn mount nào dùng tới")
     else:
-        check("Web: nginx nghe cổng 8386", "LỖI", "thiếu listen 8386 trong zabbix-web/nginx.conf")
-    if "listen 8080;" in text:
-        check("Web: nginx vẫn nghe cổng 8080", "ĐẠT", "healthcheck trong image gọi http://localhost:8080/ping")
-    else:
-        check("Web: nginx vẫn nghe cổng 8080", "LỖI", "mất listen 8080 thì container bị báo unhealthy")
+        check("Web: file zabbix-web/nginx.conf đã xóa", "ĐẠT")
 
 
 def main():

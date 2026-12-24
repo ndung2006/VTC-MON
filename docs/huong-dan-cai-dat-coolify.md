@@ -144,7 +144,9 @@ zbx.vtctech.xyz
 
 - Đặt Internal port là `8386`.
 
-- Cổng 8386 là cổng web khó đoán trong container của image `zabbix-web-nginx-pgsql`, do file `zabbix-web/nginx.conf` trong repo thêm `listen 8386` vào bản gốc của image.
+- Cổng 8386 do entrypoint của service `zabbix-web` thêm vào nginx.conf có sẵn trong image trước khi chạy entrypoint gốc.
+
+- Không mount file nginx.conf từ repo vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker sẽ tạo nginx.conf thành thư mục và container lỗi mount.
 
 - Nginx trong container vẫn nghe 8080 vì healthcheck có sẵn trong image gọi `http://localhost:8080/ping`, đổi mất 8080 thì container bị báo unhealthy.
 
@@ -299,6 +301,38 @@ python3 scripts/verify-zbx.py
 - Trap hiện OID số thay vì tên khi chưa có MIB.
 
 - Bổ sung MIB và cert sau ở GĐB. Hai thứ này không chặn GĐA.
+
+## Đặt file cấu hình Vector lên host
+
+- Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount.
+
+- Vì vậy file `./trap-shipper/vector.toml` trong repo không tự tới được container, trên host nó bị tạo thành thư mục và Vector không đọc được cấu hình.
+
+- Trước khi Redeploy, xóa thư mục đó trên host rồi tải file thật từ repo về đúng chỗ đó.
+
+```bash
+rmdir /data/coolify/applications/tqdkztmp180wpfzzoyzzrhug/trap-shipper/vector.toml
+```
+
+```bash
+curl -sL https://raw.githubusercontent.com/ndung2006/VTC-MON/main/trap-shipper/vector.toml -o /data/coolify/applications/tqdkztmp180wpfzzoyzzrhug/trap-shipper/vector.toml
+```
+
+- Kiểm tra file đã về đúng dạng file, không phải thư mục.
+
+```bash
+ls -la /data/coolify/applications/tqdkztmp180wpfzzoyzzrhug/trap-shipper/
+```
+
+- Sau đó Redeploy app rồi kiểm tra log của trap-shipper.
+
+```bash
+docker logs zbx-trap-shipper --tail 20
+```
+
+- Vector chạy đúng thì log không còn lỗi đọc cấu hình và trap được gửi sang syslog-ng.
+
+- Mỗi lần sửa `vector.toml` trong repo thì tải lại file lên host rồi Redeploy.
 
 ## Luật FortiGate
 
