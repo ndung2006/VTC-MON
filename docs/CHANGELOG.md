@@ -17,6 +17,13 @@ Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm vi�
 - Cách sửa: `zabbix-web` trong bản Coolify nối thêm mạng `coolify` dạng external, các service khác giữ nguyên.
 - `scripts/verify-zbx.py --only-local` — thêm kiểm tra web nối mạng coolify.
 
+### Sửa lỗi web nối nhầm Postgres của Coolify (2026-12-24)
+
+- Sau Redeploy thành công commit `a6b8c26`, web đã vào mạng coolify nhưng kẹt vòng lặp mỗi 5 giây, báo sai mật khẩu user `zabbix` khi nối tới `postgres` ở địa chỉ IPv6 `fd0a:3f95:e15c::3`, nginx không khởi động được nên mon vẫn 503.
+- Nguyên nhân: trên mạng coolify, Postgres của chính Coolify (container `coolify-db`) cũng có service tên `postgres`, nên DNS trong web phân giải `postgres` ra địa chỉ của `coolify-db` thay vì Postgres của VTC-MON, kiểm chứng bằng `getent hosts postgres` trong web ra IPv6 của `coolify-db`, trong server ra `10.0.13.3` là Postgres của VTC-MON.
+- Cách sửa: `zabbix-web` trong bản Coolify đặt `DB_SERVER_HOST` là `zbx-postgres`, tên container này chỉ có trên mạng `zbx-backend` nên không đụng tên nào khác, server không nối mạng coolify nên vẫn dùng `postgres` bình thường.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra web nối DB bằng tên `zbx-postgres`.
+
 ### Sửa lỗi mount file của Coolify (2026-12-24)
 
 - Lần đầu làm cổng 8386 bằng cách mount file `./zabbix-web/nginx.conf` từ repo, Redeploy thất bại sau 1m35s vì Coolify không copy file từ repo vào thư mục app trên host mà chỉ tạo thư mục rỗng cho đường dẫn mount, Docker tạo `nginx.conf` thành thư mục và container `zbx-web` lỗi mount, không khởi động được.

@@ -174,6 +174,11 @@ def check_coolify():
             check("Coolify: web nối mạng coolify", "ĐẠT", "proxy Coolify chung mạng với web nên gọi được 8386")
         else:
             check("Coolify: web nối mạng coolify", "LỖI", "web chưa nối mạng coolify (external) — proxy gọi tới 8386 không được, domain trả 503")
+        web_env = web.get("environment", {}) or {}
+        if str(web_env.get("DB_SERVER_HOST", "")) == "zbx-postgres":
+            check("Coolify: web nối DB bằng tên zbx-postgres", "ĐẠT", "tránh đụng tên postgres của Coolify trên mạng coolify")
+        else:
+            check("Coolify: web nối DB bằng tên zbx-postgres", "LỖI", "web đang dùng DB_SERVER_HOST postgres — DNS trên mạng coolify phân giải ra coolify-db, web báo sai mật khẩu")
         server = services.get("zabbix-server", {}) or {}
         server_ports = [str(p) for p in (server.get("ports") or [])]
         if any("10051" in p for p in server_ports):
