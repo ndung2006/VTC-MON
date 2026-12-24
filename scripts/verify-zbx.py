@@ -697,18 +697,22 @@ def check_template_proview():
     # Công thức đối chiếu item CALCULATED trong template Linux
     # chính thức (type CALCULATED, params giữ công thức, không delay).
     # Đây là SUY LUẬN, description phải ghi rõ cần KTCN xác nhận.
+    # 24/12/2026: item calculated proview.tuner.locked bị Not
+    # supported trên cả 3 host — Zabbix không đổi tên template
+    # trong công thức thành tên host nên công thức trỏ tới item
+    # không tồn tại. Bỏ item calculated, trigger mất khóa đọc
+    # thẳng C/N = 0 (cùng mẫu với trigger C/N thấp và margin).
     lock_ok = (
-        "key: 'proview.tuner.locked[{#SNMPINDEX}]'" in text
-        and "type: CALCULATED" in text
-        and "params: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}])>0'" in text
+        "key: 'proview.tuner.locked[{#SNMPINDEX}]'" not in text
+        and "type: CALCULATED" not in text
         and "name: 'ProView: tuner {#SNMPINDEX} lost signal lock'" in text
-        and "expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.locked[{#SNMPINDEX}])=0'" in text
+        and "expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}])=0'" in text
         and "KTCN must confirm this assumption" in text
     )
     if lock_ok:
-        check("Template ProView 7100 v2: trạng thái khóa sóng (lock)", "ĐẠT", "calculated item proview.tuner.locked + trigger High, ghi rõ cần KTCN xác nhận")
+        check("Template ProView 7100 v2: trạng thái khóa sóng (lock)", "ĐẠT", "trigger High mất khóa đọc thẳng C/N = 0, không còn item calculated, ghi rõ cần KTCN xác nhận")
     else:
-        check("Template ProView 7100 v2: trạng thái khóa sóng (lock)", "LỖI", "thiếu calculated item lock, trigger mất khóa, hoặc câu cần KTCN xác nhận")
+        check("Template ProView 7100 v2: trạng thái khóa sóng (lock)", "LỖI", "thiếu trigger mất khóa C/N = 0, còn item calculated lock, hoặc thiếu câu cần KTCN xác nhận")
     # v2: 3 trap item SNMP_TRAP + severity tách bằng REGEX + 3 trigger
     # theo severity (recovery nodata 10m) + trigger reboot dùng hàm
     # length() của Zabbix 7.0 (không phải strlen() cũ). Regex phải

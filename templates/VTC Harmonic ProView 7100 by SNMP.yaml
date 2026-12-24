@@ -46,14 +46,16 @@ zabbix_export:
         both 17.43 / 14.04 / 9.52. Only tuners with C/N above 0
         are discovered.
 
-        Tuner lock is INFERRED, not measured: item prototype
-        proview.tuner.locked is a calculated item (1 when the tuner
-        C/N is above 0, else 0). This assumes a tuner reports C/N
-        only while locked and reports 0 while idle or unlocked, and
-        idle tuners are never discovered because the discovery filter
-        keeps only rows with C/N above 0. KTCN must confirm this
-        assumption. A lost-lock trigger prototype fires High when
-        locked is 0.
+        Tuner lock is INFERRED, not measured: a lost-lock trigger
+        prototype fires High when a discovered tuner C/N reads 0.
+        This assumes a tuner reports C/N only while locked and
+        reports 0 while idle or unlocked, and idle tuners are never
+        discovered because the discovery filter keeps only rows with
+        C/N above 0. KTCN must confirm this assumption. There is no
+        separate lock item: an earlier calculated item
+        proview.tuner.locked stayed Not supported because Zabbix did
+        not rewrite the template name in its formula to the host
+        name, so the formula referenced an item that does not exist.
 
         Margin thresholds are initial values from the design document:
         below 4 dB Average, below 2 dB High. KTCN must confirm the
@@ -517,19 +519,6 @@ zabbix_export:
               tags:
                 - tag: component
                   value: tuner
-            - uuid: 0a17dc7e852540d481c64702308e6ce3
-              name: 'ProView: Tuner lock [{#SNMPINDEX}]'
-              type: CALCULATED
-              key: 'proview.tuner.locked[{#SNMPINDEX}]'
-              history: 30d
-              trends: 365d
-              status: ENABLED
-              value_type: UNSIGNED
-              params: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}])>0'
-              description: 'INFERRED signal lock of the tuner: 1 when the tuner C/N is above 0, else 0. A tuner is assumed to report C/N only while locked and to report 0 while idle or unlocked, and idle tuners are never discovered because the discovery filter keeps only rows with C/N above 0. KTCN must confirm this assumption; until then treat a lock loss as a hint to check the tuner, not as proof of a fault.'
-              tags:
-                - tag: component
-                  value: tuner
           trigger_prototypes:
             - uuid: 0f6ceeb220984833bd92ece0a917a78e
               expression: 'avg(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}],5m)<{$TUNER_CN_MIN}'
@@ -562,9 +551,9 @@ zabbix_export:
               recovery_mode: EXPRESSION
               description: 'Link margin of a ProView tuner is below the minimum (default 2 dB). Initial threshold from the design document, tune with KTCN operating thresholds.'
             - uuid: 2c486795955040558c45fe4d7bd9393b
-              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.locked[{#SNMPINDEX}])=0'
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}])=0'
               name: 'ProView: tuner {#SNMPINDEX} lost signal lock'
-              opdata: 'Locked: {ITEM.LASTVALUE1} (0 means no lock, inferred from C/N)'
+              opdata: 'C/N: {ITEM.LASTVALUE1} dB (0 means no lock, inferred from C/N)'
               priority: HIGH
               status: ENABLED
               type: SINGLE
