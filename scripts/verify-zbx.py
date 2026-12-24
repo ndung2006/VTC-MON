@@ -601,6 +601,16 @@ def check_template_proview():
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
     else:
         check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
+    # UUID trong file export Zabbix 7.0 là 32 ký tự hex KHÔNG gạch nối
+    # (dạng uuid4 có gạch nối dài 36 ký tự bị lỗi import
+    # 'Invalid parameter "/1/uuid": must be 32 characters long',
+    # gặp 20:00 ngày 24/12/2026).
+    uuids = re.findall(r"(?m)^\s+-\s*uuid: ([0-9a-fA-F-]+)\s*$", text)
+    bad_uuid = [u for u in uuids if not re.fullmatch(r"[0-9a-f]{32}", u)]
+    if uuids and not bad_uuid and len(set(uuids)) == len(uuids):
+        check("Template ProView 7100: uuid 32 ký tự hex, không trùng", "ĐẠT", f"{len(uuids)} uuid")
+    else:
+        check("Template ProView 7100: uuid 32 ký tự hex, không trùng", "LỖI", f"sai định dạng: {bad_uuid[:3]}" if bad_uuid else f"trùng uuid: {len(uuids) - len(set(uuids))} cái")
     # Kiểu đường vẽ phải là tên hằng của Zabbix 7.0 (SINGLE_LINE...),
     # không phải LINE — import lần 3 lỗi "unexpected constant LINE"
     # (19:56 ngày 24/12/2026). Đối chiếu CXmlConstantName.php.

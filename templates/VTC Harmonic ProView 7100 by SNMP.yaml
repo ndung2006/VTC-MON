@@ -1,10 +1,10 @@
 zabbix_export:
   version: '7.0'
   template_groups:
-    - uuid: 9b7265f0-e6be-481b-aa25-4214f2fcbef9
+    - uuid: 9b7265f0e6be481baa254214f2fcbef9
       name: Templates
   templates:
-    - uuid: 2be4d2f9-35b2-4986-a583-1dd6ccace50b
+    - uuid: 2be4d2f935b24986a5831dd6ccace50b
       template: 'VTC Harmonic ProView 7100 by SNMP'
       name: 'VTC Harmonic ProView 7100 by SNMP'
       description: |
@@ -66,7 +66,7 @@ zabbix_export:
           value: '0'
           description: 'Link margin (dB) below which the low-margin trigger prototype fires. A negative margin means the tuner is below its operating threshold.'
       valuemaps:
-        - uuid: 8ab756ec-51f5-4c51-a9ba-082614331452
+        - uuid: 8ab756ec51f54c51a9ba082614331452
           name: 'ProView alarm severity'
           mappings:
             - value: '0'
@@ -78,7 +78,7 @@ zabbix_export:
             - value: '6'
               newvalue: Critical
       items:
-        - uuid: 553db2e3-7dee-4be6-9418-7bc0cc2e7003
+        - uuid: 553db2e37dee4be694187bc0cc2e7003
           name: 'ProView: System uptime'
           type: SNMP_AGENT
           snmp_oid: 'get[1.3.6.1.2.1.1.3.0]'
@@ -97,7 +97,7 @@ zabbix_export:
           tags:
             - tag: component
               value: system
-        - uuid: 544d690a-59a7-4b89-bdd6-a4bf4af72209
+        - uuid: 544d690a59a74b89bdd6a4bf4af72209
           name: 'ProView: System name'
           type: SNMP_AGENT
           snmp_oid: 'get[1.3.6.1.2.1.1.5.0]'
@@ -115,7 +115,7 @@ zabbix_export:
           tags:
             - tag: component
               value: system
-        - uuid: ad76462d-9c68-4787-acaa-83e7570af9da
+        - uuid: ad76462d9c684787acaa83e7570af9da
           name: 'ProView: System description'
           type: SNMP_AGENT
           snmp_oid: 'get[1.3.6.1.2.1.1.1.0]'
@@ -133,7 +133,7 @@ zabbix_export:
           tags:
             - tag: component
               value: system
-        - uuid: c4813db4-ad31-4eff-ae62-ddc8a1a7d540
+        - uuid: c4813db4ad314effae62ddc8a1a7d540
           name: 'ProView: System object ID'
           type: SNMP_AGENT
           snmp_oid: 'get[1.3.6.1.2.1.1.2.0]'
@@ -151,7 +151,7 @@ zabbix_export:
           tags:
             - tag: component
               value: system
-        - uuid: f18531a6-1333-4658-915b-fc5cf804086d
+        - uuid: f18531a613334658915bfc5cf804086d
           name: 'ProView: ICMP ping'
           type: SIMPLE
           key: icmpping
@@ -164,7 +164,7 @@ zabbix_export:
           tags:
             - tag: component
               value: network
-        - uuid: 447c7c9c-a8a4-444b-bdca-969855cc4a6d
+        - uuid: 447c7c9ca8a4444bbdca969855cc4a6d
           name: 'ProView: ICMP packet loss'
           type: SIMPLE
           key: icmppingloss
@@ -178,7 +178,7 @@ zabbix_export:
           tags:
             - tag: component
               value: network
-        - uuid: 41e4ffa0-6c08-4d1a-a630-afb6c1ee9eb9
+        - uuid: 41e4ffa06c084d1aa630afb6c1ee9eb9
           name: 'ProView: ICMP response time'
           type: SIMPLE
           key: icmppingsec
@@ -193,7 +193,7 @@ zabbix_export:
             - tag: component
               value: network
       discovery_rules:
-        - uuid: 26f53b1f-9514-4d7c-9546-959e0f5940dc
+        - uuid: 26f53b1f95144d7c9546959e0f5940dc
           name: 'ProView: Raised alarms discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.9,{#SEVERITY},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.13,{#BRIEFDESC},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.11,{#FULLDESC},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.12,{#IFINDEX},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.2,{#PHYSINDEX},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.1]'
@@ -203,7 +203,7 @@ zabbix_export:
           status: ENABLED
           description: 'Discovers rows of scCmnRaisedAlarmsTable (HVN-CMN-SYS-REPORTING-MIB). Each row is one active alarm. When an alarm clears, its row disappears and the discovered items are removed after the 30m lifetime, which also resolves the problem.'
           item_prototypes:
-            - uuid: 75f2dbde-3599-4fb0-8b79-cc5c4d2a50c9
+            - uuid: 75f2dbde35994fb08b79cc5c4d2a50c9
               name: 'ProView: Alarm severity [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.13.{#SNMPINDEX}]'
@@ -218,7 +218,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: alarm
-            - uuid: 3bb6ce88-40cf-4fbf-a5c4-fb15441569d5
+            - uuid: 3bb6ce8840cf4fbfa5c4fb15441569d5
               name: 'ProView: Alarm type [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.9.{#SNMPINDEX}]'
@@ -231,7 +231,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: alarm
-            - uuid: a38706fc-2494-45f1-a524-71b08be4d4e0
+            - uuid: a38706fc249445f1a52471b08be4d4e0
               name: 'ProView: Alarm description [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.11.{#SNMPINDEX}]'
@@ -244,7 +244,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: alarm
-            - uuid: e3a85809-15be-4693-a97e-f7a51acca9b6
+            - uuid: e3a8580915be4693a97ef7a51acca9b6
               name: 'ProView: Alarm full description [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.12.{#SNMPINDEX}]'
@@ -258,7 +258,7 @@ zabbix_export:
                 - tag: component
                   value: alarm
           trigger_prototypes:
-            - uuid: f90d4aa1-93d5-473c-8b67-d2aa245d07b4
+            - uuid: f90d4aa193d5473c8b67d2aa245d07b4
               expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=6'
               name: 'ProView: critical alarm: {#BRIEFDESC}'
               opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
@@ -268,7 +268,7 @@ zabbix_export:
               manual_close: 'NO'
               recovery_mode: EXPRESSION
               description: 'A critical-severity alarm is raised on the ProView 7100. Alarm type codes: 2 mpeg2SyncLoss, 3 hardwareFailure, 40 satelliteBERTooHigh, 41 satelliteEbN0TooLow, 83 criticalHighTemperatureDetected, 85 carrierNotDetected, 86 demodulationFailure, 91 programDecodingFailure, 107 inputFailure.'
-            - uuid: 9813a288-b9fb-42e2-87bd-aa580f622a97
+            - uuid: 9813a288b9fb42e287bdaa580f622a97
               expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=5'
               name: 'ProView: major alarm: {#BRIEFDESC}'
               opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
@@ -278,7 +278,7 @@ zabbix_export:
               manual_close: 'NO'
               recovery_mode: EXPRESSION
               description: 'A major-severity alarm is raised on the ProView 7100.'
-            - uuid: 27317217-99a3-44ae-83db-0d664ed6458b
+            - uuid: 2731721799a344ae83db0d664ed6458b
               expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=4'
               name: 'ProView: warning alarm: {#BRIEFDESC}'
               opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
@@ -288,7 +288,7 @@ zabbix_export:
               manual_close: 'NO'
               recovery_mode: EXPRESSION
               description: 'A warning-severity alarm is raised on the ProView 7100. E.g. 24 highTemperatureWarning (above 65 C), 65 ethernetLinkDown.'
-        - uuid: 3580ea0e-95f4-4a5d-a67a-95b6b03f8ef9
+        - uuid: 3580ea0e95f44a5da67a95b6b03f8ef9
           name: 'ProView: SNMP trap destinations discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.1]'
@@ -298,7 +298,7 @@ zabbix_export:
           status: ENABLED
           description: 'Discovers rows of scTrapDestTable (HVN-CMN-SYS-REPORTING-MIB). Read-only check that the device is configured to send traps to the Zabbix server. No triggers: informational only.'
           item_prototypes:
-            - uuid: f3a79bf9-4978-4ecd-b0be-354fb1f225a8
+            - uuid: f3a79bf949784ecdb0be354fb1f225a8
               name: 'ProView: Trap destination IP [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.1.{#SNMPINDEX}]'
@@ -311,7 +311,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: trap
-            - uuid: 2ee4a29b-cc08-489c-9c0b-fccef3bc912a
+            - uuid: 2ee4a29bcc08489c9c0bfccef3bc912a
               name: 'ProView: Trap destination port [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.2.{#SNMPINDEX}]'
@@ -324,7 +324,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: trap
-            - uuid: 211d989a-2141-4a55-a515-6455ab287cb3
+            - uuid: 211d989a21414a55a5156455ab287cb3
               name: 'ProView: Trap destination description [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.3.{#SNMPINDEX}]'
@@ -337,7 +337,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: trap
-        - uuid: b97ddf0b-e0d2-49c9-b8ab-9c89768f5369
+        - uuid: b97ddf0be0d249c9b8ab9c89768f5369
           name: 'ProView: Tuner signal discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.9]'
@@ -352,7 +352,7 @@ zabbix_export:
                 value: '^0$'
                 operator: NOT_MATCHES_REGEX
           item_prototypes:
-            - uuid: 5c692240-bdc9-4b10-b948-345acf5238f7
+            - uuid: 5c692240bdc94b10b948345acf5238f7
               name: 'ProView: Tuner Eb/No [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.5.{#SNMPINDEX}]'
@@ -370,7 +370,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: tuner
-            - uuid: 0944dfb2-2242-4d2c-9400-77f59a9165ea
+            - uuid: 0944dfb222424d2c940077f59a9165ea
               name: 'ProView: Tuner margin [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.6.{#SNMPINDEX}]'
@@ -388,7 +388,7 @@ zabbix_export:
               tags:
                 - tag: component
                   value: tuner
-            - uuid: f3a33d64-6da3-4f79-9e33-1dce082fc17f
+            - uuid: f3a33d646da34f799e331dce082fc17f
               name: 'ProView: Tuner C/N [{#SNMPINDEX}]'
               type: SNMP_AGENT
               snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.3.1.1.1.1.1.1.1.1.1.9.{#SNMPINDEX}]'
@@ -407,7 +407,7 @@ zabbix_export:
                 - tag: component
                   value: tuner
           trigger_prototypes:
-            - uuid: 0f6ceeb2-2098-4833-bd92-ece0a917a78e
+            - uuid: 0f6ceeb220984833bd92ece0a917a78e
               expression: '{VTC Harmonic ProView 7100 by SNMP:proview.tuner.cn[{#SNMPINDEX}].avg(5m)}<{$TUNER_CN_MIN}'
               name: 'ProView: tuner {#SNMPINDEX} C/N is low'
               opdata: 'C/N: {ITEM.LASTVALUE1} dB (min {$TUNER_CN_MIN} dB)'
@@ -417,7 +417,7 @@ zabbix_export:
               manual_close: 'NO'
               recovery_mode: EXPRESSION
               description: 'C/N of a ProView tuner is below the minimum. Check the satellite link and the dish pointing.'
-            - uuid: e832839c-5cfe-4c70-a255-853859a7656f
+            - uuid: e832839c5cfe4c70a255853859a7656f
               expression: '{VTC Harmonic ProView 7100 by SNMP:proview.tuner.margin[{#SNMPINDEX}].last()}<{$TUNER_MARGIN_MIN}'
               name: 'ProView: tuner {#SNMPINDEX} margin is low'
               opdata: 'Margin: {ITEM.LASTVALUE1} dB (min {$TUNER_MARGIN_MIN} dB)'
@@ -428,7 +428,7 @@ zabbix_export:
               recovery_mode: EXPRESSION
               description: 'Link margin of a ProView tuner is below the minimum. A negative margin means the tuner is below its operating threshold.'
           graph_prototypes:
-            - uuid: 46d0efd7-286a-4773-8300-b2e817ee8db5
+            - uuid: 46d0efd7286a47738300b2e817ee8db5
               name: 'ProView: Tuner {#SNMPINDEX} signal'
               graph_items:
                 - sortorder: '0'
@@ -460,7 +460,7 @@ zabbix_export:
                     key: 'proview.tuner.margin[{#SNMPINDEX}]'
 
   triggers:
-    - uuid: b52e5d4e-14f3-42df-b581-46df075ed43b
+    - uuid: b52e5d4e14f342dfb58146df075ed43b
       expression: '{VTC Harmonic ProView 7100 by SNMP:icmpping.last()}=0'
       name: 'ProView: device is unreachable (ICMP)'
       opdata: 'Last ping: {ITEM.LASTVALUE1}'
@@ -470,7 +470,7 @@ zabbix_export:
       manual_close: 'NO'
       recovery_mode: EXPRESSION
       description: 'The ProView 7100 does not answer ICMP ping.'
-    - uuid: 83497f74-5c99-47d2-af5c-1199b823c743
+    - uuid: 83497f745c9947d2af5c1199b823c743
       expression: '{VTC Harmonic ProView 7100 by SNMP:icmppingloss.avg(5m)}>{$ICMP_LOSS_WARN}'
       name: 'ProView: ICMP packet loss is high'
       opdata: 'Loss (5m avg): {ITEM.LASTVALUE1} %'
@@ -480,7 +480,7 @@ zabbix_export:
       manual_close: 'NO'
       recovery_mode: EXPRESSION
       description: 'ICMP packet loss averaged over 5 minutes is above the {$ICMP_LOSS_WARN} macro (default 20%).'
-    - uuid: 680ab354-7059-4e7b-b328-e3da7bcdaf59
+    - uuid: 680ab35470594e7bb328e3da7bcdaf59
       expression: '{VTC Harmonic ProView 7100 by SNMP:proview.system.uptime[sysUpTime.0].nodata(5m)}=1'
       name: 'ProView: SNMP is not responding'
       opdata: 'No sysUpTime value for 5 minutes.'
@@ -492,7 +492,7 @@ zabbix_export:
       description: 'No SNMP value received for 5 minutes. Either SNMP is down on the device, the community is wrong, or the network path to the device is broken.'
 
   graphs:
-    - uuid: 855fc069-2220-4f61-a978-a69530d31350
+    - uuid: 855fc06922204f61a978a69530d31350
       name: 'ProView: ICMP response time'
       graph_items:
         - sortorder: '0'
