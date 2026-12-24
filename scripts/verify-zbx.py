@@ -589,6 +589,18 @@ def check_template_proview():
         check("Template ProView 7100: triggers/graphs ở top-level (Zabbix 7.0)", "ĐẠT", "không còn triggers/graphs lồng trong template")
     else:
         check("Template ProView 7100: triggers/graphs ở top-level (Zabbix 7.0)", "LỖI", "triggers/graphs còn lồng trong template hoặc thiếu ở top-level")
+    # Zabbix 7.0 bắt mọi giá trị trong file export là chuỗi: số không
+    # có dấu nháy (width: 900, sortorder: 0) hay true/false trần đều
+    # lỗi import "a character string is expected" (gặp 24/12/2026 ở
+    # graph_prototype width). Quy tắc: graph chỉ giữ uuid + name +
+    # graph_items (các trường còn lại đều là mặc định của Zabbix),
+    # sortorder phải có dấu nháy.
+    bad_num = re.search(r"(?m)^\s+(width|height|yaxismin|yaxismax|percent_left|percent_right|ymin_item_1|ymax_item_1|sortorder): \d+\s*$", text)
+    bad_bool = re.search(r"(?m)^\s+show_(work_period|triggers|legend|3d): (true|false)\s*$", text)
+    if not bad_num and not bad_bool:
+        check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
+    else:
+        check("Template ProView 7100: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
     # Tuner C/N, Eb/No, Margin (bảng scCmnPorts, cột .5/.6/.9 x100, chia
     # 100 ở preprocessing): mapping đối chiếu web UI ProView 24/12/2026
     # (.72 tuner1 15.27/11.79/7.36 khớp web UI 15.29/11.80/7.38).

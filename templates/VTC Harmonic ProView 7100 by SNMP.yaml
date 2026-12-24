@@ -430,23 +430,8 @@ zabbix_export:
           graph_prototypes:
             - uuid: 46d0efd7-286a-4773-8300-b2e817ee8db5
               name: 'ProView: Tuner {#SNMPINDEX} signal'
-              width: 900
-              height: 200
-              yaxismin: 0
-              yaxismax: 100
-              show_work_period: true
-              show_triggers: true
-              type: NORMAL
-              show_legend: true
-              show_3d: false
-              percent_left: 0
-              percent_right: 0
-              ymin_type_1: CALCULATED
-              ymin_item_1: 0
-              ymax_type_1: CALCULATED
-              ymax_item_1: 0
               graph_items:
-                - sortorder: 0
+                - sortorder: '0'
                   drawtype: LINE
                   color: '00CC00'
                   yaxisside: LEFT
@@ -455,7 +440,7 @@ zabbix_export:
                   item:
                     host: 'VTC Harmonic ProView 7100 by SNMP'
                     key: 'proview.tuner.cn[{#SNMPINDEX}]'
-                - sortorder: 1
+                - sortorder: '1'
                   drawtype: LINE
                   color: '0000CC'
                   yaxisside: LEFT
@@ -464,7 +449,7 @@ zabbix_export:
                   item:
                     host: 'VTC Harmonic ProView 7100 by SNMP'
                     key: 'proview.tuner.ebno[{#SNMPINDEX}]'
-                - sortorder: 2
+                - sortorder: '2'
                   drawtype: LINE
                   color: 'CC0000'
                   yaxisside: LEFT
@@ -509,23 +494,8 @@ zabbix_export:
   graphs:
     - uuid: 855fc069-2220-4f61-a978-a69530d31350
       name: 'ProView: ICMP response time'
-      width: 900
-      height: 200
-      yaxismin: 0
-      yaxismax: 100
-      show_work_period: true
-      show_triggers: true
-      type: NORMAL
-      show_legend: true
-      show_3d: false
-      percent_left: 0
-      percent_right: 0
-      ymin_type_1: CALCULATED
-      ymax_type_1: CALCULATED
-      ymin_item_1: 0
-      ymax_item_1: 0
       graph_items:
-        - sortorder: 0
+        - sortorder: '0'
           drawtype: LINE
           color: '00CC00'
           yaxisside: LEFT
