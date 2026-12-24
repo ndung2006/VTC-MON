@@ -11,6 +11,17 @@ và gửi một bản sang syslog-ng của hệ thống log (Wazuh).
   đọc tiếp file mới, không mất dòng đang đọc dở.
 - Lần chạy đầu tiên chỉ đọc dòng mới (`read_from = "end"`).
 
+## Nhật ký web
+
+- Vector đọc nhật ký của container `zbx-web` bằng nguồn
+  `docker_logs` (chỉ container này) qua Docker socket mount
+  chỉ đọc, rồi gửi cùng sink syslog-ng với trap.
+- Luồng trap giữ nguyên, không thay đổi.
+- Cần kiểm chứng trên máy thật sau deploy: nhật ký web phải
+  tới được syslog-ng rồi sang Wazuh, và nhật ký nginx một mình
+  không cho biết đăng nhập thành công hay thất bại (xem
+  `docs/bao-mat-vtc-mon.md`).
+
 ## Kiểm tra (GĐE)
 
 Bắn một trap thử vào zbx-hn-01, rồi đếm ở cả hai đầu: Zabbix

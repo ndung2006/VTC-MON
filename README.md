@@ -79,8 +79,23 @@ bridges/                    # cầu nối serial / probe (làm sau)
 docs/
   nguon/                    # file thiết kế gốc (docx)
   kiem-tra-thiet-ke-2026-12-23.md
+  bao-mat-vtc-mon.md        # bảo mật: chặn API, giới hạn đăng nhập, vá 7.0.x, log về Wazuh
   CHANGELOG.md
 ```
+
+## Bảo mật
+
+- Tài liệu bảo mật: `docs/bao-mat-vtc-mon.md` (4 yêu cầu ngày
+  24/12/2026: chặn `/api_jsonrpc.php` từ Internet, giới hạn
+  số lần thử đăng nhập + chỉ cho IP Việt Nam vào, luôn cập
+  nhật bản vá mới nhất dòng 7.0.x, đưa nhật ký truy cập về
+  Wazuh).
+- Zabbix đang ghim **7.0.33** — bản vá mới nhất dòng 7.0.x
+  tính đến 24/12/2026, hỗ trợ đến 30/06/2029. Không nâng
+  lên dòng 7.4 hay 8.0 khi chưa có quyết định riêng.
+- Nhật ký nginx của `zabbix-web` được Vector chuyển về
+  syslog-ng (192.168.90.10) cùng với trap, xem
+  `trap-shipper/vector.toml` và `trap-shipper/README.md`.
 
 ## Bản Coolify
 

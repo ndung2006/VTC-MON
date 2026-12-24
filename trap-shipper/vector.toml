@@ -24,6 +24,16 @@
 # syslog-ng vào trap-shipper/ca.crt (file này gitignore), và
 # mount nó trong docker-compose.yml. verify-zbx.py sẽ cảnh báo
 # chừng nào TLS còn tắt.
+#
+# Nhật ký web (thêm cho gói bảo mật 24/12/2026):
+# nginx của zabbix-web ghi nhật ký truy cập ra stdout của
+# container nên Vector KHÔNG đọc bằng file source mà đọc bằng
+# docker_logs qua Docker socket (mount chỉ đọc
+# /var/run/docker.sock trong docker-compose.yml và
+# docker-compose.coolify.yml). Nguồn này chỉ đọc container
+# zbx-web, không đọc container khác. Cần kiểm chứng trên máy
+# thật sau deploy: docker compose config phải qua, và nhật ký
+# phải tới được syslog-ng rồi sang Wazuh.
 
 data_dir = "/var/lib/vector"
 
@@ -46,9 +56,21 @@ source = """
 .zabbix_source = "snmptraps"
 """
 
+[sources.web_logs]
+type = "docker_logs"
+include_containers = ["zbx-web"]
+
+[transforms.add_web_source]
+type = "remap"
+inputs = ["web_logs"]
+source = """
+.host = "zbx-hn-01"
+.zabbix_source = "zabbix-web"
+"""
+
 [sinks.syslog_ng]
 type = "socket"
-inputs = ["add_source"]
+inputs = ["add_source", "add_web_source"]
 mode = "tcp"
 address = "${SYSLOG_NG_HOST}:${SYSLOG_NG_PORT}"
 encoding.codec = "text"

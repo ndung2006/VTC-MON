@@ -1,5 +1,25 @@
 # CHANGELOG — VTC-MON
 
+## Gói bảo mật (2026-12-24)
+
+Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm việc này nên `docker compose config` chưa chạy được ở đây. Chạy `verify-zbx.py` đầy đủ và `docker compose config` trên máy deploy trước khi coi gói này là xong.
+
+### Thêm mới
+
+- `docs/bao-mat-vtc-mon.md` — tài liệu bảo mật theo đúng 4 yêu cầu user gửi tối 24/12/2026. Chặn `api_jsonrpc.php` từ Internet và chỉ cho phép từ mạng quản trị 10.0.9.0/24 và VPN. Giới hạn số lần thử đăng nhập trong web Zabbix và cân nhắc chỉ cho IP Việt Nam vào qua lớp geo ở Cloudflare hoặc FortiGate. Luôn cập nhật Zabbix lên bản vá mới nhất của dòng 7.0.x. Đưa nhật ký truy cập về Wazuh qua syslog-ng 192.168.90.10. Tài liệu viết theo chuẩn đã chốt: một tiêu đề `#` duy nhất, các mục là `##`, mỗi hướng dẫn là một bullet một ý, mọi lệnh nằm trong khối code riêng, không bảng, không dấu chấm phẩy, không gạch ngang dài.
+- `trap-shipper/vector.toml` — thêm nguồn `web_logs` kiểu `docker_logs` chỉ đọc container `zbx-web` và gửi cùng sink syslog-ng với trap. Luồng trap giữ nguyên, không thay đổi.
+- `docker-compose.yml` và `docker-compose.coolify.yml` — thêm mount Docker socket chỉ đọc cho service trap-shipper để nguồn `web_logs` đọc được nhật ký container zbx-web. Đây là thay đổi duy nhất trong hai file Compose của gói này. Image pin giữ nguyên 7.0.33, domain giữ nguyên mon.vtctech.xyz, SYSLOG_NG_HOST giữ nguyên 192.168.90.10.
+- `scripts/verify-zbx.py --only-local` — thêm kiểm tra gói bảo mật: file bảo mật tồn tại và đủ 4 mục, một tiêu đề `#` duy nhất, không bảng, không dấu chấm phẩy, không gạch ngang dài, Vector có nguồn web_logs và sink nhận cả trap lẫn web, cả hai file Compose đều mount docker.sock chỉ đọc cho trap-shipper.
+- `README.md` — thêm mục Bảo mật trỏ sang `docs/bao-mat-vtc-mon.md` và ghi rõ pin 7.0.33.
+- `trap-shipper/README.md` — thêm mục Nhật ký web.
+
+### Chưa làm bằng repo — làm tay sau deploy
+
+- Quy tắc chặn api_jsonrpc.php và quy tắc geo chỉ cho IP Việt Nam vào làm tay trên giao diện Cloudflare và FortiGate. Cú pháp quy tắc cụ thể không ghi trong tài liệu vì chưa kiểm chứng được ở đây.
+- Giới hạn số lần thử đăng nhập, vô hiệu guest, bật 2FA TOTP làm tay trong web Zabbix.
+- Hai quy tắc cảnh báo Wazuh viết tay trên Wazuh manager thật và thử kích hoạt. Cú pháp quy tắc cụ thể không ghi trong tài liệu vì repo hiện không có mẫu quy tắc Wazuh nào để đối chiếu.
+- Nguồn web_logs của Vector và đường nhật ký về Wazuh cần kiểm chứng trên máy thật sau deploy. Nhật ký nginx một mình không cho biết đăng nhập thành công hay thất bại nên quy tắc cảnh báo phải dùng thêm nguồn nhật ký kiểm tra của Zabbix.
+
 ## Bản Coolify (2026-12-23)
 
 Chưa deploy lên máy thật nào; chỉ viết file local, chưa commit/push

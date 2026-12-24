@@ -265,6 +265,63 @@ def check_trap_shipper_tls():
     )
 
 
+def check_security_doc():
+    """Gói bảo mật 24/12/2026: file docs/bao-mat-vtc-mon.md tồn tại,
+    đủ 4 mục, theo đúng chuẩn trình bày đã chốt (không bảng,
+    không dấu chấm phẩy, không gạch ngang dài). Vector phải có
+    nguồn web_logs (docker_logs, chỉ đọc zbx-web) và sink
+    syslog_ng phải nhận cả trap lẫn web, luồng trap giữ nguyên."""
+    path = REPO_ROOT / "docs" / "bao-mat-vtc-mon.md"
+    if not path.is_file():
+        check("Bảo mật: docs/bao-mat-vtc-mon.md tồn tại", "LỖI", "không thấy file")
+        return
+    text = path.read_text(encoding="utf-8")
+    check("Bảo mật: docs/bao-mat-vtc-mon.md tồn tại", "ĐẠT")
+    for heading in (
+        "## Chặn đường dẫn API từ Internet",
+        "## Giới hạn số lần thử đăng nhập và chỉ cho IP Việt Nam vào",
+        "## Luôn cập nhật Zabbix lên bản vá mới nhất của dòng 7.0.x",
+        "## Đưa nhật ký truy cập về Wazuh",
+    ):
+        if heading in text:
+            check(f"Bảo mật: có mục {heading[3:25]}", "ĐẠT")
+        else:
+            check(f"Bảo mật: có mục {heading[3:25]}", "LỖI", "thiếu mục này trong file bảo mật")
+    n_h1 = sum(1 for line in text.splitlines() if line.startswith("# "))
+    if n_h1 == 1:
+        check("Bảo mật: một tiêu đề # duy nhất", "ĐẠT")
+    else:
+        check("Bảo mật: một tiêu đề # duy nhất", "LỖI", f"đếm được {n_h1} tiêu đề #")
+    if ";" in text:
+        check("Bảo mật: không dấu chấm phẩy", "LỖI", "còn dấu ; trong file bảo mật")
+    else:
+        check("Bảo mật: không dấu chấm phẩy", "ĐẠT")
+    if "—" in text or "–" in text:
+        check("Bảo mật: không gạch ngang dài", "LỖI", "còn gạch ngang dài trong file bảo mật")
+    else:
+        check("Bảo mật: không gạch ngang dài", "ĐẠT")
+    if "|" in text:
+        check("Bảo mật: không bảng", "LỖI", "còn ký tự | trong file bảo mật")
+    else:
+        check("Bảo mật: không bảng", "ĐẠT")
+
+    vtext = (REPO_ROOT / "trap-shipper" / "vector.toml").read_text(encoding="utf-8")
+    if '[sources.web_logs]' in vtext and 'type = "docker_logs"' in vtext and 'include_containers = ["zbx-web"]' in vtext:
+        check("Vector: nguồn web_logs cho zbx-web", "ĐẠT", "docker_logs, chỉ đọc container zbx-web")
+    else:
+        check("Vector: nguồn web_logs cho zbx-web", "LỖI", "thiếu nguồn docker_logs cho zbx-web trong vector.toml")
+    if 'inputs = ["add_source", "add_web_source"]' in vtext and '[sources.trap_file]' in vtext:
+        check("Vector: sink nhận cả trap và web", "ĐẠT", "luồng trap giữ nguyên, thêm web")
+    else:
+        check("Vector: sink nhận cả trap và web", "LỖI", "sink syslog_ng chưa nhận cả hai nguồn hoặc nguồn trap đã mất")
+    for fname in ("docker-compose.yml", "docker-compose.coolify.yml"):
+        ctext = (REPO_ROOT / fname).read_text(encoding="utf-8")
+        if "/var/run/docker.sock:/var/run/docker.sock:ro" in ctext:
+            check(f"Vector: docker.sock chỉ đọc ({fname})", "ĐẠT", "trap-shipper đọc nhật ký zbx-web")
+        else:
+            check(f"Vector: docker.sock chỉ đọc ({fname})", "LỖI", "trap-shipper thiếu mount docker.sock chỉ đọc")
+
+
 # ---------------- Kiểm tra live ----------------
 
 def zabbix_api(url, token, method, params=None):
@@ -407,6 +464,7 @@ def main():
     check_secrets_hygiene()
     check_csv()
     check_trap_shipper_tls()
+    check_security_doc()
     if not args.only_local:
         check_live()
 

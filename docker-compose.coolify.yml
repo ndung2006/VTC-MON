@@ -316,6 +316,11 @@ services:
       - zbx-snmptraps:/var/lib/zabbix/snmptraps:ro
       - ./trap-shipper/vector.toml:/etc/vector/vector.toml:ro
       - ./data/vector:/var/lib/vector
+      # Docker socket chỉ đọc, chỉ để nguồn docker_logs của
+      # Vector đọc nhật ký container zbx-web (gói bảo mật
+      # 24/12/2026, xem trap-shipper/vector.toml). Không mount
+      # socket này thì nguồn web_logs không đọc được gì.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       # Chỉ mạng này được đi ra ngoài (tới syslog-ng). Không có
       # cổng publish. TLS tới syslog-ng: xem ghi chú trong
