@@ -1,0 +1,380 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 9b7265f0-e6be-481b-aa25-4214f2fcbef9
+      name: Templates
+  templates:
+    - uuid: 2be4d2f9-35b2-4986-a583-1dd6ccace50b
+      template: 'VTC Harmonic ProView 7100 by SNMP'
+      name: 'VTC Harmonic ProView 7100 by SNMP'
+      description: |
+        Template for Harmonic ProView 7100 IRD (standalone receiver/decoder).
+        MIBs used: HVN-CMN-MIB, HVN-CMN-SYS-MIB, HVN-CMN-SYS-REPORTING-MIB,
+        HVN-CMN-XSTANDARD-MIB, HVN-ALARM-DEFS-MIB, HVN-CMN-DEFS-MIB, SNMPv2-MIB.
+        All SNMP items use walk[]/get[] syntax (async SNMP pollers).
+        Community is only the {$SNMP_COMMUNITY} secret macro reference,
+        never a literal value.
+
+        What it monitors:
+        - Reachability: ICMP ping, loss, response time.
+        - Identity: sysName, sysDescr, sysObjectID, sysUpTime.
+        - Raised alarms (scCmnRaisedAlarmsTable) via LLD, with trigger
+          prototypes by severity: critical(6) Disaster, major(5) High,
+          warning(4) Warning. Signal problems surface here as alarm
+          types, e.g. 2 mpeg2SyncLoss, 40 satelliteBERTooHigh,
+          41 satelliteEbN0TooLow, 85 carrierNotDetected,
+          86 demodulationFailure, 107 inputFailure.
+        - Configured SNMP trap destinations (read-only, to verify the
+          device sends traps to the Zabbix server).
+
+        Known gaps (no OID in the shipped MIBs, left out on purpose):
+        - No numeric OID for input lock, C/N, BER or output bitrate.
+          The shipped MIBs are the Harmonic COMMON branch only; the
+          ProView-specific port MIB is not in the zip. Lock/CN/BER
+          problems are visible indirectly as raised alarms (types
+          2/40/41/85/86/107 above) and as traps scCmnAlarmOn/Off.
+        - No numeric OID for temperature or fan speed. Over-temperature
+          and fan problems surface as raised alarms (types 24/34/83/84).
+        - Traps scCmnAlarmOn (1.3.6.1.4.1.1563.4466.1.1.2.3),
+          scCmnAlarmOff (.4) and scCmnGoingToReboot (.1) are received
+          by the snmptraps container, not by this template.
+      vendor:
+        name: VTC
+        version: 7.0-0
+      groups:
+        - name: Templates
+      macros:
+        - macro: '{$ICMP_LOSS_WARN}'
+          value: '20'
+          description: 'ICMP packet loss (%) above which the high-loss trigger fires.'
+      valuemaps:
+        - uuid: 8ab756ec-51f5-4c51-a9ba-082614331452
+          name: 'ProView alarm severity'
+          mappings:
+            - value: '0'
+              newvalue: Normal
+            - value: '4'
+              newvalue: Warning
+            - value: '5'
+              newvalue: Major
+            - value: '6'
+              newvalue: Critical
+      items:
+        - uuid: 553db2e3-7dee-4be6-9418-7bc0cc2e7003
+          name: 'ProView: System uptime'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.3.0]'
+          key: 'proview.system.uptime[sysUpTime.0]'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: s
+          description: 'MIB: SNMPv2-MIB. Time in hundredths of a second since the network management portion of the system was last re-initialized.'
+          preprocessing:
+            - type: MULTIPLIER
+              parameters:
+                - '0.01'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 544d690a-59a7-4b89-bdd6-a4bf4af72209
+          name: 'ProView: System name'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.5.0]'
+          key: 'proview.system.name[sysName.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Administratively-assigned name for this managed node.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+        - uuid: ad76462d-9c68-4787-acaa-83e7570af9da
+          name: 'ProView: System description'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.1.0]'
+          key: 'proview.system.descr[sysDescr.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Textual description of the entity, including hardware type and software version.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+        - uuid: c4813db4-ad31-4eff-ae62-ddc8a1a7d540
+          name: 'ProView: System object ID'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.2.0]'
+          key: 'proview.system.objectid[sysObjectID.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Vendor authoritative identification of the network management subsystem.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+        - uuid: f18531a6-1333-4658-915b-fc5cf804086d
+          name: 'ProView: ICMP ping'
+          type: SIMPLE
+          key: icmpping
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Host accessibility via ICMP ping. 1 means up, 0 means down.'
+          tags:
+            - tag: component
+              value: network
+        - uuid: 447c7c9c-a8a4-444b-bdca-969855cc4a6d
+          name: 'ProView: ICMP packet loss'
+          type: SIMPLE
+          key: icmppingloss
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: '%'
+          description: 'ICMP packet loss in percent.'
+          tags:
+            - tag: component
+              value: network
+        - uuid: 41e4ffa0-6c08-4d1a-a630-afb6c1ee9eb9
+          name: 'ProView: ICMP response time'
+          type: SIMPLE
+          key: icmppingsec
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: s
+          description: 'ICMP response time in seconds.'
+          tags:
+            - tag: component
+              value: network
+      discovery_rules:
+        - uuid: 26f53b1f-9514-4d7c-9546-959e0f5940dc
+          name: 'ProView: Raised alarms discovery'
+          type: SNMP_AGENT
+          snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.9,{#SEVERITY},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.13,{#BRIEFDESC},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.11,{#FULLDESC},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.12,{#IFINDEX},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.2,{#PHYSINDEX},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.1]'
+          key: proview.alarms.discovery
+          delay: 1m
+          lifetime: 30m
+          status: ENABLED
+          description: 'Discovers rows of scCmnRaisedAlarmsTable (HVN-CMN-SYS-REPORTING-MIB). Each row is one active alarm. When an alarm clears, its row disappears and the discovered items are removed after the 30m lifetime, which also resolves the problem.'
+          item_prototypes:
+            - uuid: 75f2dbde-3599-4fb0-8b79-cc5c4d2a50c9
+              name: 'ProView: Alarm severity [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.13.{#SNMPINDEX}]'
+              key: 'proview.alarm.severity[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: UNSIGNED
+              valuemap:
+                name: 'ProView alarm severity'
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scCmnRaisedAlarmsSeverity. 6 critical, 5 major, 4 warning, 0 normal.'
+              tags:
+                - tag: component
+                  value: alarm
+            - uuid: 3bb6ce88-40cf-4fbf-a5c4-fb15441569d5
+              name: 'ProView: Alarm type [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.9.{#SNMPINDEX}]'
+              key: 'proview.alarm.type[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: UNSIGNED
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scCmnRaisedAlarmsAlarmType. E.g. 2 mpeg2SyncLoss, 40 satelliteBERTooHigh, 41 satelliteEbN0TooLow, 85 carrierNotDetected, 86 demodulationFailure, 107 inputFailure.'
+              tags:
+                - tag: component
+                  value: alarm
+            - uuid: a38706fc-2494-45f1-a524-71b08be4d4e0
+              name: 'ProView: Alarm description [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.11.{#SNMPINDEX}]'
+              key: 'proview.alarm.desc[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: CHAR
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scCmnRaisedAlarmsBriefDescription.'
+              tags:
+                - tag: component
+                  value: alarm
+            - uuid: e3a85809-15be-4693-a97e-f7a51acca9b6
+              name: 'ProView: Alarm full description [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.12.{#SNMPINDEX}]'
+              key: 'proview.alarm.fulldesc[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: TEXT
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scCmnRaisedAlarmsFullDescription.'
+              tags:
+                - tag: component
+                  value: alarm
+          trigger_prototypes:
+            - uuid: f90d4aa1-93d5-473c-8b67-d2aa245d07b4
+              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=6'
+              name: 'ProView: critical alarm: {#BRIEFDESC}'
+              opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
+              priority: DISASTER
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'A critical-severity alarm is raised on the ProView 7100. Alarm type codes: 2 mpeg2SyncLoss, 3 hardwareFailure, 40 satelliteBERTooHigh, 41 satelliteEbN0TooLow, 83 criticalHighTemperatureDetected, 85 carrierNotDetected, 86 demodulationFailure, 91 programDecodingFailure, 107 inputFailure.'
+            - uuid: 9813a288-b9fb-42e2-87bd-aa580f622a97
+              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=5'
+              name: 'ProView: major alarm: {#BRIEFDESC}'
+              opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
+              priority: HIGH
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'A major-severity alarm is raised on the ProView 7100.'
+            - uuid: 27317217-99a3-44ae-83db-0d664ed6458b
+              expression: '{VTC Harmonic ProView 7100 by SNMP:proview.alarm.severity[{#SNMPINDEX}].last()}=4'
+              name: 'ProView: warning alarm: {#BRIEFDESC}'
+              opdata: 'Severity: {ITEM.LASTVALUE1} | Type: {#SNMPVALUE} | {#FULLDESC}'
+              priority: WARNING
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'A warning-severity alarm is raised on the ProView 7100. E.g. 24 highTemperatureWarning (above 65 C), 65 ethernetLinkDown.'
+        - uuid: 3580ea0e-95f4-4a5d-a67a-95b6b03f8ef9
+          name: 'ProView: SNMP trap destinations discovery'
+          type: SNMP_AGENT
+          snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.1]'
+          key: proview.trapdest.discovery
+          delay: 1h
+          lifetime: 30d
+          status: ENABLED
+          description: 'Discovers rows of scTrapDestTable (HVN-CMN-SYS-REPORTING-MIB). Read-only check that the device is configured to send traps to the Zabbix server. No triggers: informational only.'
+          item_prototypes:
+            - uuid: f3a79bf9-4978-4ecd-b0be-354fb1f225a8
+              name: 'ProView: Trap destination IP [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.1.{#SNMPINDEX}]'
+              key: 'proview.trapdest.ip[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: CHAR
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scTrapDestIpAddress.'
+              tags:
+                - tag: component
+                  value: trap
+            - uuid: 2ee4a29b-cc08-489c-9c0b-fccef3bc912a
+              name: 'ProView: Trap destination port [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.2.{#SNMPINDEX}]'
+              key: 'proview.trapdest.port[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: UNSIGNED
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scTrapDestUdpPort.'
+              tags:
+                - tag: component
+                  value: trap
+            - uuid: 211d989a-2141-4a55-a515-6455ab287cb3
+              name: 'ProView: Trap destination description [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.2.1.1.3.{#SNMPINDEX}]'
+              key: 'proview.trapdest.descr[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: CHAR
+              description: 'MIB: HVN-CMN-SYS-REPORTING-MIB scTrapDestDescription.'
+              tags:
+                - tag: component
+                  value: trap
+      triggers:
+        - uuid: b52e5d4e-14f3-42df-b581-46df075ed43b
+          expression: '{VTC Harmonic ProView 7100 by SNMP:icmpping.last()}=0'
+          name: 'ProView: device is unreachable (ICMP)'
+          opdata: 'Last ping: {ITEM.LASTVALUE1}'
+          priority: HIGH
+          status: ENABLED
+          type: SINGLE
+          manual_close: 'NO'
+          recovery_mode: EXPRESSION
+          description: 'The ProView 7100 does not answer ICMP ping.'
+        - uuid: 83497f74-5c99-47d2-af5c-1199b823c743
+          expression: '{VTC Harmonic ProView 7100 by SNMP:icmppingloss.avg(5m)}>{$ICMP_LOSS_WARN}'
+          name: 'ProView: ICMP packet loss is high'
+          opdata: 'Loss (5m avg): {ITEM.LASTVALUE1} %'
+          priority: WARNING
+          status: ENABLED
+          type: SINGLE
+          manual_close: 'NO'
+          recovery_mode: EXPRESSION
+          description: 'ICMP packet loss averaged over 5 minutes is above the {$ICMP_LOSS_WARN} macro (default 20%).'
+        - uuid: 680ab354-7059-4e7b-b328-e3da7bcdaf59
+          expression: '{VTC Harmonic ProView 7100 by SNMP:proview.system.uptime[sysUpTime.0].nodata(5m)}=1'
+          name: 'ProView: SNMP is not responding'
+          opdata: 'No sysUpTime value for 5 minutes.'
+          priority: HIGH
+          status: ENABLED
+          type: SINGLE
+          manual_close: 'NO'
+          recovery_mode: EXPRESSION
+          description: 'No SNMP value received for 5 minutes. Either SNMP is down on the device, the community is wrong, or the network path to the device is broken.'
+      graphs:
+        - uuid: 855fc069-2220-4f61-a978-a69530d31350
+          name: 'ProView: ICMP response time'
+          width: 900
+          height: 200
+          yaxismin: 0
+          yaxismax: 100
+          show_work_period: true
+          show_triggers: true
+          type: NORMAL
+          show_legend: true
+          show_3d: false
+          percent_left: 0
+          percent_right: 0
+          ymin_type: CALCULATED
+          ymax_type: CALCULATED
+          ymin_item_1: 0
+          ymax_item_1: 0
+          graph_items:
+            - sortorder: 0
+              drawtype: LINE
+              color: '00CC00'
+              yaxisside: LEFT
+              calc_fnc: AVG
+              type: SIMPLE
+              item:
+                host: 'VTC Harmonic ProView 7100 by SNMP'
+                key: icmppingsec

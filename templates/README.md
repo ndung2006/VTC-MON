@@ -18,8 +18,14 @@ Quy tắc (P0-5, P0-7):
   Server 2016, không chạy được trên 2012 (P0-3).
 
 Danh sách template sẽ viết (theo thiết kế gốc): VTC Base ICMP,
-VTC Harmonic ProView 7100 by SNMP, VTC Harmonic ProStream by SNMP,
+VTC Harmonic ProStream by SNMP,
 VTC Harmonic Electra X2 by SNMP, VTC Comtech DM240 by SNMP,
 VTC Uplink RF by script, VTC Windows legacy by ICMP+TCP,
 VTC CA Server, VTC Bridge Probe. Template FortiGate / Cisco IOS /
 Linux / Windows có sẵn trong Zabbix 7.0 thì dùng nguyên.
+
+Đã xong (2026-12-24): `VTC Harmonic ProView 7100 by SNMP.yaml` —
+7 item tĩnh, LLD bảng cảnh báo `scCmnRaisedAlarmsTable` + bảng đích
+trap, trigger theo mức cảnh báo, 1 graph ICMP. Chỉ dùng MIB nhánh
+chung Harmonic nên không có OID số cho khóa sóng, C/N, BER, nhiệt
+độ, quạt (xem mô tả trong file template). Chưa import vào Zabbix.

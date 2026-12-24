@@ -1,6 +1,9 @@
 host,ip,site,zone,role,pair,criticality,template,proxy,notes
 zbx-hn-01,,HN,maychu,main,,3,Template Linux by Zabbix agent,,May giam sat; agent 2 tu giam sat; KTCN dien IP quan tri
-proview-7100-hn,192.168.20.72,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
+proview-7100-hn-71,192.168.20.71,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
+proview-7100-hn-72,192.168.20.72,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
+proview-7100-hn-73,192.168.20.73,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
+proview-7100-hn-83,192.168.20.83,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
 mux-prostream-9100-main,,HN,headend,main,mux-hn,1,VTC Harmonic ProStream by SNMP,,KTCN dien IP; cap 1+1
 mux-prostream-9100-backup,,HN,headend,backup,mux-hn,1,VTC Harmonic ProStream by SNMP,,KTCN dien IP; cap 1+1
 encoder-x2-01,192.169.30.101,HN,headend,main,,2,VTC Harmonic Electra X2 by SNMP,,MIB Electra X2 chua co - tam MIB-II
@@ -29,7 +32,7 @@ nas-headend,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP
 ntp-headend,,HN,maychu,main,,2,VTC Base ICMP,,He thong dong bo thoi gian; KTCN dien IP
 probe-bridge-hn,192.168.20.59,HN,headend,main,,1,VTC Bridge Probe,,VB220 + VB272; HTTP XML chinh - SNMP trap bo sung (GDC)
 fortigate-100d,192.168.90.1,HN,mang,main,,1,FortiGate by SNMP,,SNMP v2c da thong; wan1/wan2/port16/OUTBOUND
-switch-cisco-hn-01,,HN,mang,main,,2,Cisco IOS by SNMP,,IP ".99" chua du octet - KTCN dien day du
+switch-cisco-hn-01,192.168.20.99,HN,mang,main,,2,Cisco IOS by SNMP,,Cisco Catalyst 3850-48T (FOC2130L0XH); SNMP v2c public RO; trap + syslog ve 192.168.90.10 qua Mgmt-vrf; route qua 192.168.20.254
 switch-dieu-khien-hn,,HN,mang,main,,2,Cisco IOS by SNMP,,KTCN dien IP
 switch-data-headend,,HN,mang,main,,2,Cisco IOS by SNMP,,KTCN dien IP
 dm240xr-ku-01,192.168.40.104,HN,uplink-ku,main,,1,VTC Comtech DM240 by SNMP,,Radyne-MIB - can thu (GDD)

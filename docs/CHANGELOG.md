@@ -1,5 +1,16 @@
 # CHANGELOG — VTC-MON
 
+## Template ProView 7100 (2026-12-24)
+
+- `templates/VTC Harmonic ProView 7100 by SNMP.yaml` — template đầu tiên của GĐB, làm từ file MIB Dũng gửi (`harmonic-mibs-proview-prostream.zip`, 7 file HVN-* + `Prostream.mib`), giải cây OID bằng parser tự viết vì máy này không có `snmptranslate`.
+- File MIB giải ra 171 OID, 0 OID chưa giải được, gốc Harmonic `1.3.6.1.4.1.1563.4466.1.1`.
+- Template gồm 7 item tĩnh (ICMP ping/loss/response time, sysUpTime, sysName, sysDescr, sysObjectID), 2 discovery rule (bảng cảnh báo đang có `scCmnRaisedAlarmsTable` và bảng đích trap `scTrapDestTable`), 3 trigger tĩnh (mất ping, mất gói ICMP cao, SNMP không trả lời) và 3 trigger prototype theo mức cảnh báo (critical Disaster, major High, warning Warning), 1 graph (ICMP response time), 1 macro (`{$ICMP_LOSS_WARN}` = 20) và 1 valuemap mức cảnh báo (0 Normal, 4 Warning, 5 Major, 6 Critical).
+- Mọi item SNMP dùng cú pháp `get[]` hoặc `discovery[]`, không có OID kiểu cũ, community chỉ là tham chiếu macro `{$SNMP_COMMUNITY}`, không có giá trị thật trong file.
+- Giới hạn đã biết, ghi trong mô tả template: bộ MIB gửi kèm chỉ có nhánh chung Harmonic, không có MIB riêng của ProView nên không có OID số cho khóa sóng, C/N, BER, bitrate đầu ra, nhiệt độ hay quạt, các lỗi đó chỉ hiện gián tiếp qua bảng cảnh báo (mã lỗi 2 mất đồng bộ, 40 BER cao, 41 Eb/N0 thấp, 85 không thấy sóng mang, 86 lỗi giải điều chế, 107 lỗi đầu vào) và qua trap `scCmnAlarmOn`/`scCmnAlarmOff`/`scCmnGoingToReboot`.
+- File MIB của hãng đã giải vào `mibs/` dạng phẳng (8 file), `.gitignore` chặn commit nên `git status` không hiện file `.mib` nào.
+- `scripts/verify-zbx.py --only-local` — thêm 5 kiểm tra template ProView (tên template, chỉ dùng `walk[]`/`get[]`/`discovery[]`, community là macro, có LLD bảng cảnh báo, ngưỡng là macro), kết quả 67 ĐẠT 0 LỖI 1 CẢNH BÁO (cảnh báo TLS trap-shipper đã biết).
+- Chưa làm: push file lên repo, import template vào Zabbix, chuyển 4 host ProView HN từ template ICMP Ping sang template này + interface SNMP.
+
 ## Cổng web 8386 (2026-12-24)
 
 Chưa deploy lên máy thật nào. Docker không có sẵn trên máy làm việc này nên `docker compose config` chưa chạy được ở đây. Chạy `verify-zbx.py` đầy đủ và `docker compose config` trên máy deploy trước khi coi gói này là xong.

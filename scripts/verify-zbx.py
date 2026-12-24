@@ -542,6 +542,44 @@ def check_web_port_8386():
         check("Web: file zabbix-web/nginx.conf đã xóa", "ĐẠT")
 
 
+def check_template_proview():
+    """Template ProView 7100 (GĐB): file export YAML phải tồn tại, tên
+    template đúng như CSV, mọi item SNMP dùng cú pháp walk[]/get[]
+    (kể cả discovery[] cho LLD), không có giá trị community thật
+    trong file — community chỉ là tham chiếu macro {$SNMP_COMMUNITY}
+    (P0-7). Không import yaml: kiểm tra bằng chuỗi, giữ script
+    stdlib-only."""
+    path = REPO_ROOT / "templates" / "VTC Harmonic ProView 7100 by SNMP.yaml"
+    if not path.is_file():
+        check("Template ProView 7100: file export YAML", "LỖI", "không thấy templates/VTC Harmonic ProView 7100 by SNMP.yaml")
+        return
+    text = path.read_text(encoding="utf-8")
+    if "template: 'VTC Harmonic ProView 7100 by SNMP'" in text:
+        check("Template ProView 7100: tên template", "ĐẠT", "khớp tên trong inventory/thiet-bi.csv")
+    else:
+        check("Template ProView 7100: tên template", "LỖI", "tên template không đúng 'VTC Harmonic ProView 7100 by SNMP'")
+    oids = re.findall(r"snmp_oid: '([^']+)'", text)
+    bad = [o for o in oids if not (o.startswith("get[") or o.startswith("walk[") or o.startswith("discovery["))]
+    if oids and not bad:
+        check("Template ProView 7100: item SNMP dùng walk[]/get[]", "ĐẠT", f"{len(oids)} snmp_oid, không có OID kiểu cũ")
+    elif not oids:
+        check("Template ProView 7100: item SNMP dùng walk[]/get[]", "LỖI", "không tìm thấy snmp_oid nào trong file")
+    else:
+        check("Template ProView 7100: item SNMP dùng walk[]/get[]", "LỖI", f"OID kiểu cũ (dùng poller đồng bộ): {bad}")
+    if "{$SNMP_COMMUNITY}" in text and "public" not in text.lower():
+        check("Template ProView 7100: community là macro, không lộ giá trị", "ĐẠT", "chỉ tham chiếu {$SNMP_COMMUNITY}, không có giá trị thật")
+    else:
+        check("Template ProView 7100: community là macro, không lộ giá trị", "LỖI", "thiếu tham chiếu {$SNMP_COMMUNITY} hoặc lộ giá trị community trong file")
+    if "1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.1.2.1.13" in text:
+        check("Template ProView 7100: LLD bảng cảnh báo scCmnRaisedAlarmsTable", "ĐẠT", "có discovery rule + item prototype severity theo cột .13")
+    else:
+        check("Template ProView 7100: LLD bảng cảnh báo scCmnRaisedAlarmsTable", "LỖI", "không thấy OID cột severity của bảng cảnh báo")
+    if "{$ICMP_LOSS_WARN}" in text:
+        check("Template ProView 7100: ngưỡng là macro", "ĐẠT", "ngưỡng mất gói ICMP dùng {$ICMP_LOSS_WARN}")
+    else:
+        check("Template ProView 7100: ngưỡng là macro", "LỖI", "ngưỡng mất gói ICMP không dùng macro")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Kiểm tra GĐA VTC-MON, in ĐẠT/LỖI từng mục.")
     parser.add_argument("--only-local", action="store_true", help="Chỉ kiểm tra file local, không cần Zabbix/Docker đang chạy.")
@@ -557,6 +595,7 @@ def main():
     check_csv()
     check_trap_shipper_tls()
     check_security_doc()
+    check_template_proview()
     if not args.only_local:
         check_live()
 
