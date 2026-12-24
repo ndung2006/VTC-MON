@@ -28,6 +28,13 @@ zabbix_export:
           device sends traps to the Zabbix server).
         - Tuner signal per tuner via LLD: Eb/No, margin and C/N in dB,
           with trigger prototypes for low C/N and low margin.
+        - SNMP traps: scCmnAlarmOn (severity split out by regex
+          preprocessing, triggers by severity), scCmnAlarmOff (logged
+          only, no event correlation yet), scCmnGoingToReboot (High
+          trigger). Trap path: the device sends traps to UDP 162 on
+          zbx-hn-01, container zbx-snmptraps writes them to the shared
+          file snmptraps.log, Zabbix server reads it (ZBX_ENABLE_SNMP_TRAPS
+          is true) and matches traps to hosts by the SNMP interface IP.
 
         Tuner columns (scCmnPorts table, found by matching live
         values against the ProView web UI on 2026-12-24): Eb/No x100
@@ -39,17 +46,42 @@ zabbix_export:
         both 17.43 / 14.04 / 9.52. Only tuners with C/N above 0
         are discovered.
 
+        Tuner lock is INFERRED, not measured: item prototype
+        proview.tuner.locked is a calculated item (1 when the tuner
+        C/N is above 0, else 0). This assumes a tuner reports C/N
+        only while locked and reports 0 while idle or unlocked, and
+        idle tuners are never discovered because the discovery filter
+        keeps only rows with C/N above 0. KTCN must confirm this
+        assumption. A lost-lock trigger prototype fires High when
+        locked is 0.
+
+        Margin thresholds are initial values from the design document:
+        below 4 dB Average, below 2 dB High. KTCN must confirm the
+        operating thresholds.
+
+        Trap OIDs (HVN-CMN-SYS-REPORTING-MIB, branch
+        1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25): scCmnAlarmOn .3,
+        scCmnAlarmOff .4, scCmnGoingToReboot .1. The trap items match
+        traps by NAME (snmptrap["scCmnAlarmOn"] and friends), which
+        needs snmptrapd in the zbx-snmptraps container to resolve the
+        HVN MIB names from ./mibs. If a real trap arrives and its text
+        in snmptraps.log shows numeric OIDs instead of names, change
+        the item keys to the numeric OIDs above. The severity regex
+        accepts both the name form and the numeric-OID form of the
+        scCmnRaisedAlarmsSeverity varbind, and both INTEGER: 6 and
+        INTEGER: critical(6) value forms, but the exact trap text has
+        NOT been checked against a real trap yet. Acceptance test
+        (GDB): pull the RF input on the backup ProView and confirm
+        the scCmnAlarmOn trap arrives and the severity trigger fires.
+
         Known gaps (no OID in the shipped MIBs, left out on purpose):
-        - No numeric OID for input lock, BER or output bitrate.
-          The shipped MIBs are the Harmonic COMMON branch only; the
-          ProView-specific port MIB is not in the zip. Lock/BER
-          problems are visible indirectly as raised alarms (types
-          2/40/41/85/86/107 above) and as traps scCmnAlarmOn/Off.
+        - No numeric OID for BER or output bitrate. The shipped MIBs
+          are the Harmonic COMMON branch only; the ProView-specific
+          port MIB is not in the zip. BER problems are visible
+          indirectly as raised alarms (types 40/41 above) and as
+          traps scCmnAlarmOn/Off.
         - No numeric OID for temperature or fan speed. Over-temperature
           and fan problems surface as raised alarms (types 24/34/83/84).
-        - Traps scCmnAlarmOn (1.3.6.1.4.1.1563.4466.1.1.2.3),
-          scCmnAlarmOff (.4) and scCmnGoingToReboot (.1) are received
-          by the snmptraps container, not by this template.
       vendor:
         name: VTC
         version: 7.0-0
@@ -62,9 +94,12 @@ zabbix_export:
         - macro: '{$TUNER_CN_MIN}'
           value: '10'
           description: 'C/N (dB) below which the low-C/N trigger prototype fires. Initial value, tune with KTCN operating thresholds.'
+        - macro: '{$TUNER_MARGIN_WARN}'
+          value: '4'
+          description: 'Link margin (dB) below which the low-margin warning trigger prototype fires (Average). Initial value from the design document, tune with KTCN operating thresholds.'
         - macro: '{$TUNER_MARGIN_MIN}'
-          value: '0'
-          description: 'Link margin (dB) below which the low-margin trigger prototype fires. A negative margin means the tuner is below its operating threshold.'
+          value: '2'
+          description: 'Link margin (dB) below which the critically-low-margin trigger prototype fires (High). Initial value from the design document, tune with KTCN operating thresholds.'
       valuemaps:
         - uuid: 8ab756ec51f54c51a9ba082614331452
           name: 'ProView alarm severity'
@@ -192,6 +227,67 @@ zabbix_export:
           tags:
             - tag: component
               value: network
+        - uuid: 2f54f3da34b047a6adfac3b39b90ab1e
+          name: 'ProView: Trap alarm on'
+          type: SNMP_TRAP
+          key: 'snmptrap["scCmnAlarmOn"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw scCmnAlarmOn trap text (HVN-CMN-SYS-REPORTING-MIB, OID 1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.3). One trap arrives per newly raised alarm; the severity is split out by the proview.trap.alarm.severity item. The trap matches by NAME, which needs snmptrapd to resolve the HVN MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 92bd82c22a6c45ea9056e0480dc9a51f
+          name: 'ProView: Trap alarm severity'
+          type: DEPENDENT
+          key: 'proview.trap.alarm.severity'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: UNSIGNED
+          valuemap:
+            name: 'ProView alarm severity'
+          description: 'Severity of the alarm carried by the scCmnAlarmOn trap, split out of the trap text by regex preprocessing (field scCmnRaisedAlarmsSeverity, column .13 of scCmnRaisedAlarmsTable). Dependent item of proview.trap.alarm.on: it takes the raw trap text from the master item, so the severity triggers can reference this item by its own key. The regex accepts the MIB-name form and the numeric-OID form of the varbind, and both INTEGER: 6 and INTEGER: critical(6) value forms. NOT yet checked against a real trap: verify with a real scCmnAlarmOn trap (GDB acceptance test) before relying on the severity triggers.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '(?:scCmnRaisedAlarmsSeverity|1563\.4466\.1\.1\.1\.1\.1\.4\.1\.1\.2\.1\.13)[^\n=]*=\s*INTEGER:\s*(?:\w+\()?([0-9]+)\)?'
+                - '\1'
+          master_item:
+            key: 'snmptrap["scCmnAlarmOn"]'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 5a2ae7583fd64afc9c0539f26a6e75f3
+          name: 'ProView: Trap alarm off'
+          type: SNMP_TRAP
+          key: 'snmptrap["scCmnAlarmOff"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw scCmnAlarmOff trap text (HVN-CMN-SYS-REPORTING-MIB, OID 1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.4). Logged only: no event correlation with the matching scCmnAlarmOn yet, so the severity triggers recover by nodata instead. The trap matches by NAME, which needs snmptrapd to resolve the HVN MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 11170ec955654ea2aa08f636745ef469
+          name: 'ProView: Trap going to reboot'
+          type: SNMP_TRAP
+          key: 'snmptrap["scCmnGoingToReboot"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw scCmnGoingToReboot trap text (HVN-CMN-SYS-REPORTING-MIB, OID 1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.1). The device sends it before it restarts itself. A High trigger fires when a trap arrives; it recovers after 10 minutes without a new reboot trap. The trap matches by NAME, which needs snmptrapd to resolve the HVN MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID.'
+          tags:
+            - tag: component
+              value: trap
       discovery_rules:
         - uuid: 26f53b1f95144d7c9546959e0f5940dc
           name: 'ProView: Raised alarms discovery'
@@ -201,7 +297,7 @@ zabbix_export:
           delay: 1m
           lifetime: 1h
           status: ENABLED
-          description: 'Discovers rows of scCmnRaisedAlarmsTable (HVN-CMN-SYS-REPORTING-MIB). Each row is one active alarm. When an alarm clears, its row disappears and the discovered items are removed after the 30m lifetime, which also resolves the problem.'
+          description: 'Discovers rows of scCmnRaisedAlarmsTable (HVN-CMN-SYS-REPORTING-MIB). Each row is one active alarm. When an alarm clears, its row disappears and the discovered items are removed after the 1h lifetime, which also resolves the problem.'
           item_prototypes:
             - uuid: 75f2dbde35994fb08b79cc5c4d2a50c9
               name: 'ProView: Alarm severity [{#SNMPINDEX}]'
@@ -406,6 +502,19 @@ zabbix_export:
               tags:
                 - tag: component
                   value: tuner
+            - uuid: 0a17dc7e852540d481c64702308e6ce3
+              name: 'ProView: Tuner lock [{#SNMPINDEX}]'
+              type: CALCULATED
+              key: 'proview.tuner.locked[{#SNMPINDEX}]'
+              history: 30d
+              trends: 365d
+              status: ENABLED
+              value_type: UNSIGNED
+              params: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}])>0'
+              description: 'INFERRED signal lock of the tuner: 1 when the tuner C/N is above 0, else 0. A tuner is assumed to report C/N only while locked and to report 0 while idle or unlocked, and idle tuners are never discovered because the discovery filter keeps only rows with C/N above 0. KTCN must confirm this assumption; until then treat a lock loss as a hint to check the tuner, not as proof of a fault.'
+              tags:
+                - tag: component
+                  value: tuner
           trigger_prototypes:
             - uuid: 0f6ceeb220984833bd92ece0a917a78e
               expression: 'avg(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}],5m)<{$TUNER_CN_MIN}'
@@ -417,16 +526,36 @@ zabbix_export:
               manual_close: 'NO'
               recovery_mode: EXPRESSION
               description: 'C/N of a ProView tuner is below the minimum. Check the satellite link and the dish pointing.'
+            - uuid: a7d377e55fc54c6f80494d9b66091bca
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.margin[{#SNMPINDEX}])<{$TUNER_MARGIN_WARN}'
+              name: 'ProView: tuner {#SNMPINDEX} margin is low'
+              opdata: 'Margin: {ITEM.LASTVALUE1} dB (warn below {$TUNER_MARGIN_WARN} dB)'
+              priority: AVERAGE
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'Link margin of a ProView tuner is below the warning level (default 4 dB). Initial threshold from the design document, tune with KTCN operating thresholds.'
             - uuid: e832839c5cfe4c70a255853859a7656f
               expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.margin[{#SNMPINDEX}])<{$TUNER_MARGIN_MIN}'
-              name: 'ProView: tuner {#SNMPINDEX} margin is low'
+              name: 'ProView: tuner {#SNMPINDEX} margin is critically low'
               opdata: 'Margin: {ITEM.LASTVALUE1} dB (min {$TUNER_MARGIN_MIN} dB)'
               priority: HIGH
               status: ENABLED
               type: SINGLE
               manual_close: 'NO'
               recovery_mode: EXPRESSION
-              description: 'Link margin of a ProView tuner is below the minimum. A negative margin means the tuner is below its operating threshold.'
+              description: 'Link margin of a ProView tuner is below the minimum (default 2 dB). Initial threshold from the design document, tune with KTCN operating thresholds.'
+            - uuid: 2c486795955040558c45fe4d7bd9393b
+              expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.locked[{#SNMPINDEX}])=0'
+              name: 'ProView: tuner {#SNMPINDEX} lost signal lock'
+              opdata: 'Locked: {ITEM.LASTVALUE1} (0 means no lock, inferred from C/N)'
+              priority: HIGH
+              status: ENABLED
+              type: SINGLE
+              manual_close: 'NO'
+              recovery_mode: EXPRESSION
+              description: 'A ProView tuner lost signal lock (inferred: its C/N is 0). This is an INFERENCE from the C/N value, not a measured lock flag; KTCN must confirm that a tuner reports C/N only while locked. Check the satellite link and the dish pointing.'
           graph_prototypes:
             - uuid: 46d0efd7286a47738300b2e817ee8db5
               name: 'ProView: Tuner {#SNMPINDEX} signal'
@@ -458,6 +587,136 @@ zabbix_export:
                   item:
                     host: 'VTC Harmonic ProView 7100 by SNMP'
                     key: 'proview.tuner.margin[{#SNMPINDEX}]'
+      dashboards:
+        - uuid: c9ba20e28de4462ea7e03faae595fc9b
+          name: 'ProView 7100 overview'
+          pages:
+            - name: Overview
+              display_period: '30'
+              widgets:
+                - type: item
+                  name: 'System name'
+                  width: '24'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'System name'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProView 7100 by SNMP'
+                        key: 'proview.system.name[sysName.0]'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'System uptime'
+                  x: '24'
+                  width: '24'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'System uptime'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProView 7100 by SNMP'
+                        key: 'proview.system.uptime[sysUpTime.0]'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'ICMP response time'
+                  x: '48'
+                  width: '24'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'ICMP response time'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProView 7100 by SNMP'
+                        key: icmppingsec
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: graphprototype
+                  'y': '4'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '3'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'VTC Harmonic ProView 7100 by SNMP'
+                        name: 'ProView: Tuner {#SNMPINDEX} signal'
+                    - type: STRING
+                      name: reference
+                      value: 'AAAAA'
 
   triggers:
     - uuid: b52e5d4e14f342dfb58146df075ed43b
@@ -490,6 +749,50 @@ zabbix_export:
       manual_close: 'NO'
       recovery_mode: EXPRESSION
       description: 'No SNMP value received for 5 minutes. Either SNMP is down on the device, the community is wrong, or the network path to the device is broken.'
+    - uuid: dc27a668c0dd4752a4a337750416b3d6
+      expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=6'
+      name: 'ProView: critical alarm via trap'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (6 critical, see proview.trap.alarm.on for the trap text)'
+      priority: DISASTER
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'
+      description: 'A critical-severity alarm was raised on a ProView 7100 and reported by an scCmnAlarmOn trap. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap; verify with a real scCmnAlarmOn trap (GDB acceptance test).'
+    - uuid: 37d767110adb4721a9cd27bef02ed64a
+      expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=5'
+      name: 'ProView: major alarm via trap'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (5 major, see proview.trap.alarm.on for the trap text)'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'
+      description: 'A major-severity alarm was raised on a ProView 7100 and reported by an scCmnAlarmOn trap. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap; verify with a real scCmnAlarmOn trap (GDB acceptance test).'
+    - uuid: 3cf5c212ec5b49e794813734a852146b
+      expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=4'
+      name: 'ProView: warning alarm via trap'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (4 warning, see proview.trap.alarm.on for the trap text)'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'
+      description: 'A warning-severity alarm was raised on a ProView 7100 and reported by an scCmnAlarmOn trap. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap; verify with a real scCmnAlarmOn trap (GDB acceptance test).'
+    - uuid: 92e0fa7860e846fab9e442b832f44cb1
+      expression: 'length(last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.reboot))>0'
+      name: 'ProView: device is going to reboot'
+      opdata: 'Reboot trap received, see proview.trap.reboot for the trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.reboot,10m)=1'
+      description: 'A ProView 7100 sent scCmnGoingToReboot: it restarts itself shortly. Check the device after the reboot and confirm it comes back with signal. Recovers after 10 minutes without a new reboot trap. This trigger fires on ANY reboot trap, including a planned maintenance reboot outside a maintenance window.'
 
   graphs:
     - uuid: 855fc06922204f61a978a69530d31350

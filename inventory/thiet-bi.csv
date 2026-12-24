@@ -1,5 +1,5 @@
 host,ip,site,zone,role,pair,criticality,template,proxy,notes
-zbx-hn-01,,HN,maychu,main,,3,Template Linux by Zabbix agent,,May giam sat; agent 2 tu giam sat; KTCN dien IP quan tri
+vtc-log-mon,192.168.90.10,HN,maychu,main,,3,Template Linux by Zabbix agent,,May chu Log + Mon; agent 2 chay tren host
 proview-7100-hn-71,192.168.20.71,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
 proview-7100-hn-72,192.168.20.72,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
 proview-7100-hn-73,192.168.20.73,HN,headend,main,,1,VTC Harmonic ProView 7100 by SNMP,,IRD chay doc lap; SNMP v2c + trap; MIB HVN-*
@@ -26,8 +26,8 @@ ca-vicas,,HN,ca,main,,1,VTC CA Server,,KTCN dien IP; agent 2 chi neu OS >= 2016;
 ca-sumavision,,HN,ca,main,,1,VTC CA Server,,KTCN dien IP; agent 2 chi neu OS >= 2016; cong ECMG/EMMG chua co
 mssql-01,192.169.30.150,HN,maychu,main,mssql-hn,2,VTC Windows legacy by ICMP+TCP,,Cong 1433; agent 1 only neu OS < 2016
 mssql-02,192.169.30.151,HN,maychu,backup,mssql-hn,2,VTC Windows legacy by ICMP+TCP,,Cong 1433; agent 1 only neu OS < 2016
-psi-si-server,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP
-luu-chieu,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP; theo doi dung luong luu chieu
+psi-si-server,192.168.90.12,HN,maychu,main,,2,Template Linux by Zabbix agent,,Ubuntu 24.04; agent 2; Wazuh agent
+luuchieu1,192.168.90.11,HN,maychu,main,,2,Template Linux by Zabbix agent,,Ubuntu 24.04; agent 2; theo doi dung luong luu chieu
 nas-headend,,HN,maychu,main,,2,Template Linux by Zabbix agent,,KTCN dien IP
 ntp-headend,,HN,maychu,main,,2,VTC Base ICMP,,He thong dong bo thoi gian; KTCN dien IP
 probe-bridge-hn,192.168.20.59,HN,headend,main,,1,VTC Bridge Probe,,VB220 + VB272; HTTP XML chinh - SNMP trap bo sung (GDC)

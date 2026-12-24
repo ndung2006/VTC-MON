@@ -605,13 +605,19 @@ def check_template_proview():
     # (last(/HOST/KEY), avg(/HOST/KEY,5m)), không dùng cú pháp cũ
     # {HOST:KEY.last()} — import lần 6 lỗi 'incorrect expression'
     # (20:26 ngày 24/12/2026). Đối chiếu template chính thức
-    # Dell iDRAC by SNMP của Zabbix 7.0.
-    old_expr = re.findall(r"(?m)^\s+expression: '.*\{VTC[^']*\.(\w+)\(", text)
-    new_expr = re.findall(r"(?m)^\s+expression: '(\w+)\(/VTC", text)
-    if not old_expr and len(new_expr) == 8:
-        check("Template ProView 7100: biểu thức trigger cú pháp 7.0", "ĐẠT", f"8 biểu thức dạng hàm mới: {sorted(set(new_expr))}")
+    # Dell iDRAC by SNMP của Zabbix 7.0. v2 có 14 biểu thức: 3 tĩnh
+    # + 4 trap (top-level) + 3 alarm + 1 C/N + 2 margin + 1 lock
+    # (prototype). Hàm length() là tên đúng của Zabbix 7.0 cho độ
+    # dài chuỗi (tài liệu String functions); strlen() là tên cũ,
+    # không còn trong 7.0.
+    expr_lines = re.findall(r"(?m)^\s+expression: '([^']+)'", text)
+    old_expr = [e for e in expr_lines if "{VTC" in e]
+    new_expr = [e for e in expr_lines if "/VTC Harmonic ProView 7100 by SNMP/" in e]
+    funcs = sorted(set(e.split("(")[0] for e in new_expr))
+    if not old_expr and len(new_expr) == 14:
+        check("Template ProView 7100: biểu thức trigger cú pháp 7.0", "ĐẠT", f"14 biểu thức dạng hàm mới: {funcs}")
     else:
-        check("Template ProView 7100: biểu thức trigger cú pháp 7.0", "LỖI", f"còn cú pháp cũ: {old_expr}; dạng mới: {len(new_expr)}/8")
+        check("Template ProView 7100: biểu thức trigger cú pháp 7.0", "LỖI", f"còn cú pháp cũ: {old_expr}; dạng mới: {len(new_expr)}/14")
     # Lifetime của discovery rule đổi ra giây phải là 0 hoặc >= 3600
     # (1 giờ): import lần 5 lỗi 'Invalid parameter "/1/lifetime":
     # value must be one of 0, 3600-788400000' vì lifetime 30m chỉ
@@ -664,6 +670,99 @@ def check_template_proview():
         check("Template ProView 7100: tuner C/N, Eb/No, Margin (LLD)", "ĐẠT", "discovery proview.tuners.discovery + 3 item prototype x100 chia 100 + ngưỡng macro")
     else:
         check("Template ProView 7100: tuner C/N, Eb/No, Margin (LLD)", "LỖI", "thiếu discovery tuner, OID cột .5/.6/.9, MULTIPLIER 0.01 hoặc macro ngưỡng")
+    # v2: ngưỡng margin 4 dB (Average) / 2 dB (High) theo tài liệu
+    # thiết kế. Trigger margin cũ (uuid e832839c...) được TÁI DÙNG
+    # cho mức critically low, vì import với deleteMissing=false
+    # không xóa trigger cũ — xóa dòng cũ khỏi file mà giữ uuid cũ
+    # thì trigger cũ còn nằm lại trên server.
+    def macro_value(name):
+        m = re.search(
+            r"macro: '\{\$" + name + r"\}'\s*\n\s+value: '([^']+)'", text
+        )
+        return m.group(1) if m else None
+
+    margin_ok = (
+        macro_value("TUNER_MARGIN_WARN") == "4"
+        and macro_value("TUNER_MARGIN_MIN") == "2"
+        and "name: 'ProView: tuner {#SNMPINDEX} margin is low'" in text
+        and "priority: AVERAGE" in text
+        and "name: 'ProView: tuner {#SNMPINDEX} margin is critically low'" in text
+        and "uuid: e832839c5cfe4c70a255853859a7656f" in text
+    )
+    if margin_ok:
+        check("Template ProView 7100 v2: ngưỡng margin 4/2 dB", "ĐẠT", "{$TUNER_MARGIN_WARN}=4 (Average), {$TUNER_MARGIN_MIN}=2 (High), trigger cũ tái dùng uuid")
+    else:
+        check("Template ProView 7100 v2: ngưỡng margin 4/2 dB", "LỖI", f"WARN={macro_value('TUNER_MARGIN_WARN')}, MIN={macro_value('TUNER_MARGIN_MIN')}")
+    # v2: trạng thái khóa sóng suy ra từ C/N bằng item CALCULATED.
+    # Công thức đối chiếu item CALCULATED trong template Linux
+    # chính thức (type CALCULATED, params giữ công thức, không delay).
+    # Đây là SUY LUẬN, description phải ghi rõ cần KTCN xác nhận.
+    lock_ok = (
+        "key: 'proview.tuner.locked[{#SNMPINDEX}]'" in text
+        and "type: CALCULATED" in text
+        and "params: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.cn[{#SNMPINDEX}])>0'" in text
+        and "name: 'ProView: tuner {#SNMPINDEX} lost signal lock'" in text
+        and "expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.tuner.locked[{#SNMPINDEX}])=0'" in text
+        and "KTCN must confirm this assumption" in text
+    )
+    if lock_ok:
+        check("Template ProView 7100 v2: trạng thái khóa sóng (lock)", "ĐẠT", "calculated item proview.tuner.locked + trigger High, ghi rõ cần KTCN xác nhận")
+    else:
+        check("Template ProView 7100 v2: trạng thái khóa sóng (lock)", "LỖI", "thiếu calculated item lock, trigger mất khóa, hoặc câu cần KTCN xác nhận")
+    # v2: 3 trap item SNMP_TRAP + severity tách bằng REGEX + 3 trigger
+    # theo severity (recovery nodata 10m) + trigger reboot dùng hàm
+    # length() của Zabbix 7.0 (không phải strlen() cũ). Regex phải
+    # chấp nhận cả dạng tên MIB và dạng OID số của varbind severity,
+    # và cả INTEGER: 6 lẫn INTEGER: critical(6).
+    trap_ok = (
+        'key: \'snmptrap["scCmnAlarmOn"]\'' in text
+        and 'key: \'snmptrap["scCmnAlarmOff"]\'' in text
+        and 'key: \'snmptrap["scCmnGoingToReboot"]\'' in text
+        and "type: SNMP_TRAP" in text
+        and "key: 'proview.trap.alarm.severity'" in text
+        and text.count("key: 'proview.trap.alarm.severity'") == 1
+        and "type: DEPENDENT" in text
+        and "master_item:" in text
+        and "scCmnRaisedAlarmsSeverity" in text
+        and "type: REGEX" in text
+        and "1563\\.4466\\.1\\.1\\.1\\.1\\.1\\.4\\.1\\.1\\.2\\.1\\.13" in text
+        and "expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=6'" in text
+        and "expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=5'" in text
+        and "expression: 'last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity)=4'" in text
+        and text.count("recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.alarm.severity,10m)=1'") == 3
+        and "expression: 'length(last(/VTC Harmonic ProView 7100 by SNMP/proview.trap.reboot))>0'" in text
+        and "recovery_expression: 'nodata(/VTC Harmonic ProView 7100 by SNMP/proview.trap.reboot,10m)=1'" in text
+    )
+    if trap_ok:
+        check("Template ProView 7100 v2: trap items + severity triggers", "ĐẠT", "3 trap item + severity REGEX + 3 trigger severity (recovery nodata 10m) + trigger reboot length()")
+    else:
+        check("Template ProView 7100 v2: trap items + severity triggers", "LỖI", "thiếu trap item, REGEX severity, trigger severity hoặc trigger reboot")
+    # v2: dashboard trong template (đối chiếu template iDRAC và Linux
+    # chính thức): 3 widget item + 1 widget graphprototype.
+    dash_ok = (
+        "dashboards:" in text
+        and "name: 'ProView 7100 overview'" in text
+        and text.count("type: item") == 3
+        and "type: graphprototype" in text
+        and "type: GRAPH_PROTOTYPE" in text
+        and "name: 'ProView: Tuner {#SNMPINDEX} signal'" in text
+    )
+    if dash_ok:
+        check("Template ProView 7100 v2: dashboard trong template", "ĐẠT", "3 widget item + 1 widget graphprototype 'ProView 7100 overview'")
+    else:
+        check("Template ProView 7100 v2: dashboard trong template", "LỖI", "thiếu dashboard, widget item hoặc widget graphprototype")
+    # v2: OID trap đúng theo MIB (nhánh ...1.1.1.1.1.4.1.25). Mô tả
+    # của v1 ghi sai thành 1.3.6.1.4.1.1563.4466.1.1.2.3 — đã sửa.
+    trap_oid_ok = (
+        "1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.3" in text
+        and "1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.4" in text
+        and "1.3.6.1.4.1.1563.4466.1.1.1.1.1.4.1.25.1" in text
+        and "1.3.6.1.4.1.1563.4466.1.1.2.3" not in text
+    )
+    if trap_oid_ok:
+        check("Template ProView 7100 v2: OID trap đúng theo MIB", "ĐẠT", "scCmnAlarmOn .25.3, scCmnAlarmOff .25.4, scCmnGoingToReboot .25.1")
+    else:
+        check("Template ProView 7100 v2: OID trap đúng theo MIB", "LỖI", "thiếu OID trap đúng hoặc còn OID sai 1.3.6.1.4.1.1563.4466.1.1.2.3 của v1")
 
 
 def main():
