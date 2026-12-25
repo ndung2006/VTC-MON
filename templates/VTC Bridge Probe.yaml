@@ -1,0 +1,666 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 02bf549f6de246199451574343b95b58
+      name: Templates
+  templates:
+    - uuid: 46b8b8f9171a4e74af95fc58aa2abff6
+      template: 'VTC Bridge Probe'
+      name: 'VTC Bridge Probe'
+      description: |
+        Template for the Bridge Technologies VB220 + VB272 probe (2x RF DVB-S2 inputs), software 5.3.0-9. Host probe-bridge-hn, management 192.168.20.59, data port 10.10.20.59, probe name "1000 Probe". Design doc GDC: HTTP XML is the main source, SNMP traps are the supplement.
+
+        EXPORT URL CONFIRMED 2026-12-25 14:19: the HTTP master item fetches http://{HOST.IP}/probe?xml=1&exportMask=0x80000000&saveas=full_config.xml . That is the exact source URL from chrome://downloads for the full_config.xml file downloaded from the probe (exportMask 0x80000000 matches the mask attribute in the XML root element). Still to verify live: curl the same URL from 192.168.90.10 and from inside the zbx-server container. The web UI opens with no login prompt, so no HTTP auth is configured on the master item.
+
+        CONFIG ONLY, no live values: the Eii full-configuration export is configuration, not live status. It contains no current alarms, no bitrates, no tuner lock state and no live signal levels. What the template reads from it is the configured state: 6 configured multicast channels, SAT1 tuning, SAT2 tuning, ETR 101 290 thresholds, global alarm severities, trap destinations, NTP settings, software release and config CRC. Live RF values (MER, SNR, Eb/No, signal strength, bitrate) do not exist in this XML. The SAT threshold macros below are reserved for live RF items once a live Eii status feed is found, nothing references them yet.
+
+        Configured state read from the newest full_config export (2026-12-25 14:25, 88 KB, 900 lines, root release 5.3.0-9, crc 9495ef99; the 13:36 export differs in only 2 lines: crc d11895ac and trap destination 1 0.0.0.0):
+        - 6 multicast channels, all join false and monitorEtr false, port 5500, eth0, preset HDTV for NC_239.100.100.1 and TV for the other five. The probe monitors nothing on the Ethernet side, which matches the 0 kbps data port reading of 2026-12-23. Channel NC_225.1.220.7 has name 225.1.220.7 but address 225.1.220.1, a name and address mismatch in the probe configuration itself.
+        - SAT1 has 1 tuning preset TP1, 10.968 GHz, LNB 9.75 GHz, 28.8 Msym/s, 18 V, 22 kHz off, DiSEqC 0, PLS mode 2, ISID -1. SAT2 has no tunings, it is unused.
+        - SAT1 thresholds, presets Default and vtc are identical: pre and post FEC BER 0.00, SNR 5.00 dB, MER 5.00 dB, Eb/No 5.00 dB, EVM -5.00, signal strength -50.0 dBm, max -10.0 dBm. The macros below take these values as the initial thresholds, awaiting KTCN operating thresholds.
+        - 71 global alarm fields, 51 ETR (all enabled, severity Major), 3 SYS, 16 ETH, 1 FSM. 9 ETR threshold presets.
+        - Global settings in the XML: promiscuousMode true, joinMcs true, useTimeServer false, timeServerAddr 192.168.20.254, timeZone 25200 (UTC+7), snmpCommunityString is set to the same value as the global {$SNMP_COMMUNITY} macro (never written into this file, the macro reference is the only community reference here).
+
+        Live facts from the probe Setup > Params page (screenshot 2026-12-25 13:41): SNMP trap destination 1 is already 192.168.90.10, the Zabbix host, so the trap path is configured and the snmptrap items below can receive traps. Community matches the global macro. NTP server 192.168.20.254, time zone UTC+7. Probe name "1000 Probe", promiscuous network mode ON, join multicasts ON (global joinMcs, while each of the 6 streams still has join false).
+
+        Trap destination (note for the operator): the 13:36 config export showed all three trap destinations as 0.0.0.0, while the live Setup > Params page showed destination 1 as 192.168.90.10. The 14:25 export now reports destination 1 as 192.168.90.10, so the export agrees with the live page and the discrepancy is closed. The trap destination item in this template is informational only and has NO trigger.
+
+        ICMP story (2026-12-25): the probe did not answer ICMP from the Zabbix server at first (icmpping 0, loss 100%) because the probe gateway was wrong or missing. The user fixed the gateway at 13:42, fping from inside the zbx-server container then worked (2/2, 0% loss, 0.628 ms), and the Zabbix UI at 13:42 showed icmpping 1, loss 0%, 0.74 ms, with the High problem resolved. The ICMP Ping template stays linked on host probe-bridge-hn alongside this template. This template deliberately defines NO icmpping, icmppingloss or icmppingsec items, because the ICMP Ping template already provides them and defining them twice would be a duplicate key error. The HTTP master item is this template health check, a nodata 10m trigger fires when the Eii XML stops arriving.
+
+        What it monitors:
+        - Health: the Eii XML fetch itself (HTTP master item, 5m interval, 1d history because the 88 KB XML would otherwise fill history).
+        - Configured streams: count, joined count, ETR-monitored count, per-stream joined and ETR state and preset via LLD from the same XML.
+        - SAT1 and SAT2 tuning counts.
+        - Trap destinations configured, NTP enabled flag, software release and config CRC (change detector, informational).
+        - Identity: sysName, sysDescr, sysObjectID, sysUpTime via SNMP get, pending snmpget verification from 192.168.90.10.
+        - SNMP traps: one catch-all item receives every trap. No Bridge MIB exists in the repo, so there are no named trap items and no severity split yet. Observe a real trap first, then add named trap items and triggers from the trap text.
+
+        Aggregate trigger (fires now, by design): "Bridge Probe: not monitoring any stream" is Warning while joined is 0 of 6 configured streams. This is the same pattern as the ProView lost-lock trigger, an inference from configuration, not a measured fault. KTCN must confirm whether the probe is supposed to be monitoring streams yet. The SAT1 trigger fires only if the single tuning disappears. No trigger exists for SAT2 (unused on purpose), for ETR monitoring (a configuration choice), for trap destinations (see the discrepancy above) or for config CRC (informational).
+
+        LLD mechanism: one dependent discovery rule on the HTTP master item, XML to JSON preprocessing, then JSONPath LLD macros with @ attributes (Zabbix XML to JSON serialization: attributes become @ keys, repeated elements become arrays). 7 macros per stream, 3 item prototypes, no trigger prototypes. Edge case not verified: if the probe ever has exactly 1 configured stream, mcastChannel serializes as a single object instead of an array, and the [*] JSONPath behaviour for that case has not been checked. The probe has 6 streams now.
+
+        Live verification still needed (in order):
+        - Eii export URL CONFIRMED 2026-12-25 14:19: http://{HOST.IP}/probe?xml=1&exportMask=0x80000000&saveas=full_config.xml (source URL from chrome://downloads). Still to check whether the Eii URL needs HTTP auth.
+        - HTTP fetch of the Eii XML from 192.168.90.10 and from inside the zbx-server container, confirm the fetched XML matches the 13:36 export structure.
+        - snmpget sysUpTime, sysName, sysDescr, sysObjectID from 192.168.90.10 (the 4 SNMP system items depend on it).
+        - Import the template, link it to probe-bridge-hn next to the ICMP Ping template, confirm live data appears for the dependent items and the LLD discovers 6 streams.
+        - Send a test trap and confirm the catch-all item receives it, then check whether the trap text shows MIB names or numeric OIDs.
+        - Confirm with KTCN whether the probe should be monitoring streams, and the operating thresholds to replace the initial SAT values (MER, SNR, Eb/No, signal strength).
+      vendor:
+        name: VTC
+        version: 7.0-0
+      groups:
+        - name: Templates
+      macros:
+        - macro: '{$PROBE_SAT_MER_MIN}'
+          value: '5'
+          description: 'Minimum MER in dB from the SAT1 Default threshold preset in full_config.xml. Reserved for future live RF items, nothing references it yet. Awaiting KTCN operating thresholds.'
+        - macro: '{$PROBE_SAT_SNR_MIN}'
+          value: '5'
+          description: 'Minimum SNR in dB from the SAT1 Default threshold preset in full_config.xml. Reserved for future live RF items, nothing references it yet. Awaiting KTCN operating thresholds.'
+        - macro: '{$PROBE_SAT_EBNO_MIN}'
+          value: '5'
+          description: 'Minimum Eb/No in dB from the SAT1 Default threshold preset in full_config.xml. Reserved for future live RF items, nothing references it yet. Awaiting KTCN operating thresholds.'
+        - macro: '{$PROBE_SAT_SIG_MIN}'
+          value: '-50'
+          description: 'Minimum signal strength in dBm from the SAT1 Default threshold preset in full_config.xml. Reserved for future live RF items, nothing references it yet. Awaiting KTCN operating thresholds.'
+      valuemaps:
+        - uuid: 4e5ad3ce7e604c42b91bd8c34ef6a0c0
+          name: 'Bridge Probe stream join'
+          mappings:
+            - value: '0'
+              newvalue: Not joined
+            - value: '1'
+              newvalue: Joined
+      items:
+        - uuid: 8a450e0d450043cf8758bd23fa641e99
+          name: 'Bridge Probe: Eii full configuration'
+          type: HTTP_AGENT
+          key: 'bridge.eii.config'
+          delay: 5m
+          history: 1d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          url: 'http://{HOST.IP}/probe?xml=1&exportMask=0x80000000&saveas=full_config.xml'
+          request_method: GET
+          status_codes: '200'
+          follow_redirects: 'YES'
+          retrieve_mode: BODY
+          output_format: RAW
+          timeout: 30s
+          verify_peer: 'NO'
+          verify_host: 'NO'
+          description: 'Master item: GETs the Eii full-configuration XML from the probe. URL confirmed 2026-12-25 14:19 from chrome://downloads (source URL of the downloaded full_config.xml). Health check for this template, a nodata 10m trigger fires when the XML stops arriving. History is 1d only because the XML is about 88 KB per poll. No HTTP auth configured, the web UI opens with no login prompt.'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: 68108ec183cf400c9888322116405d37
+          name: 'Bridge Probe: Configured streams'
+          type: DEPENDENT
+          key: 'bridge.config.streams'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Number of configured multicast channels in the Eii XML: count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel). Expected 6 from the 2026-12-25 export.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel)'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: ddefc61fdd9b4354a41da1faf466215d
+          name: 'Bridge Probe: Streams joined'
+          type: DEPENDENT
+          key: 'bridge.streams.joined'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Number of configured multicast channels with join true: count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@join="true"]). Expected 0 from the 2026-12-25 export, all 6 streams have join false. The aggregate Warning trigger fires while this is 0 and streams are configured.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@join="true"])'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: ecc1cde1e3c94d65965ecd1d0c027dd7
+          name: 'Bridge Probe: Streams with ETR monitoring'
+          type: DEPENDENT
+          key: 'bridge.streams.etr'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Number of configured multicast channels with monitorEtr true: count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@monitorEtr="true"]). Expected 0 from the 2026-12-25 export, all 6 streams have monitorEtr false. Informational only, no trigger.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@monitorEtr="true"])'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: 9c78c2d1af574b279950df696f921063
+          name: 'Bridge Probe: SAT1 tunings'
+          type: DEPENDENT
+          key: 'bridge.sat1.tunings'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Number of SAT1 tuning presets: count(/ewe/probe/core/sat1/sat1Tunings/satTuningList/preset). Expected 1 (TP1, 10.968 GHz) from the 2026-12-25 export. A Warning trigger fires if this becomes 0.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/sat1/sat1Tunings/satTuningList/preset)'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: 64a0c2705c4345cda12e22d04406ccca
+          name: 'Bridge Probe: SAT2 tunings'
+          type: DEPENDENT
+          key: 'bridge.sat2.tunings'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Number of SAT2 tuning presets: count(/ewe/probe/core/sat2/sat2Tunings/satTuningList/preset). Expected 0 from the 2026-12-25 export, SAT2 is unused. Informational only, no trigger.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/sat2/sat2Tunings/satTuningList/preset)'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: b01ed54ca91741719273295438ea2abc
+          name: 'Bridge Probe: Trap destinations configured'
+          type: DEPENDENT
+          key: 'bridge.trapdest.configured'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Number of SNMP trap destinations set to a real address in the Eii XML (destinations other than 0.0.0.0). Expected 1 from the 2026-12-25 14:25 export (destination 1 is 192.168.90.10, destinations 2 and 3 are 0.0.0.0). Informational only, NO trigger.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/setup/params/snmpTrapDestination1[. != "0.0.0.0"]) + count(/ewe/probe/core/setup/params/snmpTrapDestination2[. != "0.0.0.0"]) + count(/ewe/probe/core/setup/params/snmpTrapDestination3[. != "0.0.0.0"])'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: b2171f516a3f4cb788158807d2b3f20b
+          name: 'Bridge Probe: NTP enabled'
+          type: DEPENDENT
+          key: 'bridge.ntp.enabled'
+          delay: '0'
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Whether NTP time sync is enabled in the Eii XML: count(/ewe/probe/core/setup/params/useTimeServer[.="true"]). Expected 0 from the 2026-12-25 export, useTimeServer is false while timeServerAddr is 192.168.20.254. Informational only, no trigger.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'count(/ewe/probe/core/setup/params/useTimeServer[.="true"])'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 87b4bca12f4a446e995320ec603bae1f
+          name: 'Bridge Probe: Config release'
+          type: DEPENDENT
+          key: 'bridge.config.release'
+          delay: '0'
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'Software release from the Eii XML root attribute: string(/ewe/@release). Expected 5.3.0-9 from the 2026-12-25 export.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'string(/ewe/@release)'
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: 9c2b7e41fa4e44bd85aeee57b30aefe5
+          name: 'Bridge Probe: Config CRC'
+          type: DEPENDENT
+          key: 'bridge.config.crc'
+          delay: '0'
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'Configuration CRC from the Eii XML root attribute: string(/ewe/@crc). Expected 9495ef99 from the 2026-12-25 14:25 export (the 13:36 export had d11895ac, the CRC changed when the user saved new settings). Change detector, informational only, no trigger.'
+          preprocessing:
+            - type: XMLPATH
+              parameters:
+                - 'string(/ewe/@crc)'
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          master_item:
+            key: 'bridge.eii.config'
+          tags:
+            - tag: component
+              value: eii
+        - uuid: 02f6809cd36f404bb96ebc7148feeaf5
+          name: 'Bridge Probe: Trap any (catch-all)'
+          type: SNMP_TRAP
+          key: 'snmptrap[]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Catch-all trap item: receives every trap from the probe (snmptrap[] with no regexp catches any trap). Trap destination 1 on the probe is already 192.168.90.10, the Zabbix host, so traps can arrive as soon as they are sent. No Bridge MIB exists in the repo, so there are no named trap items and no severity split yet. Observe a real trap first, then add named trap items and triggers from the trap text, and check whether the text shows MIB names or numeric OIDs.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 59c332dfc57d400a821f33afa18488f6
+          name: 'Bridge Probe: System uptime'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.3.0]'
+          key: 'bridge.system.uptime[sysUpTime.0]'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: 's'
+          description: 'MIB: SNMPv2-MIB. Time in hundredths of a second since the network management portion of the system was last re-initialized. Pending snmpget verification from 192.168.90.10.'
+          preprocessing:
+            - type: MULTIPLIER
+              parameters:
+                - '0.01'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 21ca29428f1d42faab8dd23d3e2e779f
+          name: 'Bridge Probe: System name'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.5.0]'
+          key: 'bridge.system.name[sysName.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Administratively-assigned name for this managed node. Expected "1000 Probe". Pending snmpget verification from 192.168.90.10.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: b827fa345ed04601bf713ba1660e6020
+          name: 'Bridge Probe: System description'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.1.0]'
+          key: 'bridge.system.descr[sysDescr.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Textual description of the entity, including hardware type and software version. Pending snmpget verification from 192.168.90.10.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 64cce9c723ad4973a9a73ddf110d8be8
+          name: 'Bridge Probe: System object ID'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.2.0]'
+          key: 'bridge.system.objectid[sysObjectID.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Vendor authoritative identification of the network management subsystem. Pending snmpget verification from 192.168.90.10.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+      discovery_rules:
+        - uuid: c8b46ebda97f4875b5dac0b2581a5352
+          name: 'Bridge Probe: Configured streams discovery'
+          type: DEPENDENT
+          key: bridge.streams.discovery
+          delay: 1h
+          lifetime: 30d
+          status: ENABLED
+          description: 'Discovers the configured multicast channels from the Eii full-configuration XML. Dependent rule on the HTTP master item bridge.eii.config, XML to JSON preprocessing, then JSONPath LLD macros on the @ attributes of each mcastChannel element. Expected 6 streams from the 2026-12-25 export. No trigger prototypes: the aggregate trigger on bridge.streams.joined covers the not-monitoring case. The rule is read-only, it never writes to the probe.'
+          master_item:
+            key: 'bridge.eii.config'
+          preprocessing:
+            - type: XML_TO_JSON
+          lld_macro_paths:
+            - lld_macro: '{#STREAM}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@name'
+            - lld_macro: '{#ADDR}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@addr'
+            - lld_macro: '{#PORT}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@port'
+            - lld_macro: '{#TUNINGID}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@tuningId'
+            - lld_macro: '{#PRESET}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@tpreset'
+            - lld_macro: '{#JOIN}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@join'
+            - lld_macro: '{#MONITORETR}'
+              path: '$.ewe.probe.core.setup.mcastnames.mclist.mcastChannel[*].@monitorEtr'
+          item_prototypes:
+            - uuid: 4ac9ea94b7ec4015935511dfc31712d4
+              name: 'Bridge Probe: Stream joined [{#STREAM}]'
+              type: DEPENDENT
+              key: 'bridge.stream.joined[{#STREAM}]'
+              delay: '0'
+              history: 7d
+              trends: 365d
+              status: ENABLED
+              value_type: UNSIGNED
+              valuemap:
+                name: 'Bridge Probe stream join'
+              description: 'Whether this configured multicast channel has join true: count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@name="{#STREAM}" and @join="true"]). Expected 0 for every stream from the 2026-12-25 export. Address {#ADDR}:{#PORT}, tuning preset {#PRESET}, tuning id {#TUNINGID}.'
+              preprocessing:
+                - type: XMLPATH
+                  parameters:
+                    - 'count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@name="{#STREAM}" and @join="true"])'
+              master_item:
+                key: 'bridge.eii.config'
+              tags:
+                - tag: component
+                  value: stream
+            - uuid: 6c47f59879ca4e07b95e49d33737ee39
+              name: 'Bridge Probe: Stream ETR monitoring [{#STREAM}]'
+              type: DEPENDENT
+              key: 'bridge.stream.monitoretr[{#STREAM}]'
+              delay: '0'
+              history: 7d
+              trends: 365d
+              status: ENABLED
+              value_type: UNSIGNED
+              description: 'Whether this configured multicast channel has monitorEtr true: count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@name="{#STREAM}" and @monitorEtr="true"]). Expected 0 for every stream from the 2026-12-25 export. Address {#ADDR}:{#PORT}, tuning preset {#PRESET}, tuning id {#TUNINGID}.'
+              preprocessing:
+                - type: XMLPATH
+                  parameters:
+                    - 'count(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@name="{#STREAM}" and @monitorEtr="true"])'
+              master_item:
+                key: 'bridge.eii.config'
+              tags:
+                - tag: component
+                  value: stream
+            - uuid: 126c328e3ec047bbb5fa39d06197269e
+              name: 'Bridge Probe: Stream preset [{#STREAM}]'
+              type: DEPENDENT
+              key: 'bridge.stream.preset[{#STREAM}]'
+              delay: '0'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: CHAR
+              description: 'Tuning preset of this configured multicast channel: string(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@name="{#STREAM}"]/@tpreset). Expected HDTV for NC_239.100.100.1 and TV for the other five from the 2026-12-25 export. Address {#ADDR}:{#PORT}, tuning id {#TUNINGID}.'
+              preprocessing:
+                - type: XMLPATH
+                  parameters:
+                    - 'string(/ewe/probe/core/setup/mcastnames/mclist/mcastChannel[@name="{#STREAM}"]/@tpreset)'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - '1d'
+              master_item:
+                key: 'bridge.eii.config'
+              tags:
+                - tag: component
+                  value: stream
+      dashboards:
+        - uuid: e1a538046cb74f6186894f64deb1e564
+          name: 'Bridge Probe overview'
+          pages:
+            - name: Overview
+              display_period: '30'
+              widgets:
+                - type: item
+                  name: 'Config release'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'Config release'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Bridge Probe'
+                        key: 'bridge.config.release'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'Streams configured'
+                  x: '18'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'Streams configured'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Bridge Probe'
+                        key: 'bridge.config.streams'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'Streams joined'
+                  x: '36'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'Streams joined'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Bridge Probe'
+                        key: 'bridge.streams.joined'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'SAT1 tunings'
+                  x: '54'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'SAT1 tunings'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Bridge Probe'
+                        key: 'bridge.sat1.tunings'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+
+  triggers:
+    - uuid: 223cd829e57f429b9ad6a1b2d2b0058d
+      expression: 'nodata(/VTC Bridge Probe/bridge.eii.config,10m)=1'
+      name: 'Bridge Probe: Eii XML fetch failed'
+      opdata: 'No Eii XML value for 10 minutes.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'The Eii full-configuration XML has not been fetched for 10 minutes. Either the export URL is wrong (URL confirmed 2026-12-25, see the template description), the probe web UI is down, or the network path to the probe is broken.'
+    - uuid: 22361a4fc3634822958492d63b6fe940
+      expression: 'last(/VTC Bridge Probe/bridge.streams.joined)=0 and last(/VTC Bridge Probe/bridge.config.streams)>0'
+      name: 'Bridge Probe: not monitoring any stream'
+      opdata: 'Streams joined: {ITEM.LASTVALUE1} of {ITEM.LASTVALUE2} configured.'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'The probe has configured multicast channels but joins none of them, so it monitors no stream on the Ethernet side. Fires now by design: 0 of 6 streams joined in the 2026-12-25 export. KTCN must confirm whether the probe is supposed to be monitoring streams yet.'
+    - uuid: 43310c2c4f4d4e0b97b2883dca8d4f4e
+      expression: 'last(/VTC Bridge Probe/bridge.sat1.tunings)=0'
+      name: 'Bridge Probe: SAT1 has no tuning'
+      opdata: 'SAT1 tunings: {ITEM.LASTVALUE1}'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'SAT1 has no tuning preset configured. The 2026-12-25 export has 1 tuning (TP1, 10.968 GHz). SAT2 has no trigger because it is unused on purpose.'
+    - uuid: fbb630727b164e4d856a85c11d42f3ea
+      expression: 'nodata(/VTC Bridge Probe/bridge.system.uptime[sysUpTime.0],5m)=1'
+      name: 'Bridge Probe: SNMP is not responding'
+      opdata: 'No sysUpTime value for 5 minutes.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'No SNMP value received for 5 minutes. Either SNMP is down on the probe, the community is wrong, or the network path to the probe is broken. The SNMP system items are pending snmpget verification from 192.168.90.10.'
+
+  graphs:
+    - uuid: b8e6d1cca30d4ae58de3798f6f070a1c
+      name: 'Bridge Probe: Streams configured vs joined'
+      graph_items:
+        - sortorder: '0'
+          drawtype: SINGLE_LINE
+          color: '00CC00'
+          yaxisside: LEFT
+          calc_fnc: AVG
+          type: SIMPLE
+          item:
+            host: 'VTC Bridge Probe'
+            key: bridge.config.streams
+        - sortorder: '1'
+          drawtype: SINGLE_LINE
+          color: 'CC0000'
+          yaxisside: LEFT
+          calc_fnc: AVG
+          type: SIMPLE
+          item:
+            host: 'VTC Bridge Probe'
+            key: bridge.streams.joined

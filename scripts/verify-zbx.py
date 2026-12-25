@@ -1060,6 +1060,287 @@ def check_template_prostream():
         check("Template ProStream 9100: key trong trigger expression đều tồn tại", "LỖI", f"key tham chiếu nhưng không có item: {missing_keys} (import lỗi 'Incorrect item key')")
 
 
+def check_template_bridge():
+    """Template Bridge Probe (GĐC): file export YAML phải tồn tại, tên
+    template đúng như CSV, master item HTTP_AGENT lấy XML Eii, các
+    item DEPENDENT đọc số liệu bằng XMLPATH từ master, LLD dependent
+    từ cùng XML (XML_TO_JSON + JSONPath), không có item ICMP (host
+    đã có template ICMP Ping, trùng key sẽ lỗi), không có giá trị
+    community thật trong file — community chỉ là tham chiếu macro
+    {$SNMP_COMMUNITY} (P0-7). Không import yaml: kiểm tra bằng
+    chuỗi, giữ script stdlib-only."""
+    path = REPO_ROOT / "templates" / "VTC Bridge Probe.yaml"
+    if not path.is_file():
+        check("Template Bridge Probe: file export YAML", "LỖI", "không thấy templates/VTC Bridge Probe.yaml")
+        return
+    text = path.read_text(encoding="utf-8")
+    if "template: 'VTC Bridge Probe'" in text:
+        check("Template Bridge Probe: tên template", "ĐẠT", "khớp tên trong inventory/thiet-bi.csv")
+    else:
+        check("Template Bridge Probe: tên template", "LỖI", "tên template không đúng 'VTC Bridge Probe'")
+    # Master item HTTP_AGENT: lấy XML Eii, URL đã xác nhận 2026-12-25
+    # (source URL từ chrome://downloads), GET, chỉ nhận 200, timeout 30s.
+    master_ok = (
+        "type: HTTP_AGENT" in text
+        and "key: 'bridge.eii.config'" in text
+        and "url: 'http://{HOST.IP}/probe?xml=1&exportMask=0x80000000&saveas=full_config.xml'" in text
+        and "request_method: GET" in text
+        and "status_codes: '200'" in text
+        and "timeout: 30s" in text
+        and "delay: 5m" in text
+        and "history: 1d" in text
+    )
+    if master_ok:
+        check("Template Bridge Probe: master item HTTP_AGENT lấy XML Eii", "ĐẠT", "GET http://{HOST.IP}/probe?xml=1&exportMask=0x80000000&saveas=full_config.xml, status 200, delay 5m, history 1d")
+    else:
+        check("Template Bridge Probe: master item HTTP_AGENT lấy XML Eii", "LỖI", "thiếu master item HTTP_AGENT hoặc sai url/method/status/timeout/delay/history")
+    # URL export đã CONFIRMED: phải ghi rõ trong mô tả template.
+    if "EXPORT URL CONFIRMED" in text:
+        check("Template Bridge Probe: URL export ghi rõ CONFIRMED", "ĐẠT", "mô tả template ghi rõ URL đã xác nhận ngày 2026-12-25")
+    else:
+        check("Template Bridge Probe: URL export ghi rõ CONFIRMED", "LỖI", "mô tả template không ghi rõ URL export đã xác nhận")
+    oids = re.findall(r"snmp_oid: '([^']+)'", text)
+    bad = [o for o in oids if not (o.startswith("get[") or o.startswith("walk[") or o.startswith("discovery["))]
+    if oids and not bad:
+        check("Template Bridge Probe: item SNMP dùng walk[]/get[]", "ĐẠT", f"{len(oids)} snmp_oid, không có OID kiểu cũ")
+    elif not oids:
+        check("Template Bridge Probe: item SNMP dùng walk[]/get[]", "LỖI", "không tìm thấy snmp_oid nào trong file")
+    else:
+        check("Template Bridge Probe: item SNMP dùng walk[]/get[]", "LỖI", f"OID kiểu cũ (dùng poller đồng bộ): {bad}")
+    if "{$SNMP_COMMUNITY}" in text and "public" not in text.lower():
+        check("Template Bridge Probe: community là macro, không lộ giá trị", "ĐẠT", "chỉ tham chiếu {$SNMP_COMMUNITY}, không có giá trị thật")
+    else:
+        check("Template Bridge Probe: community là macro, không lộ giá trị", "LỖI", "thiếu tham chiếu {$SNMP_COMMUNITY} hoặc lộ giá trị community trong file")
+    # Ngưỡng SAT lấy từ preset Default trong full_config.xml, chờ
+    # KTCN chốt ngưỡng vận hành. Các macro chưa được item nào dùng
+    # (XML cấu hình không có số đo live), ghi rõ trong mô tả macro.
+    def macro_value(name):
+        m = re.search(
+            r"macro: '\{\$" + name + r"\}'\s*\n\s+value: '([^']+)'", text
+        )
+        return m.group(1) if m else None
+
+    sat_macros = {
+        "PROBE_SAT_MER_MIN": "5",
+        "PROBE_SAT_SNR_MIN": "5",
+        "PROBE_SAT_EBNO_MIN": "5",
+        "PROBE_SAT_SIG_MIN": "-50",
+    }
+    sat_ok = all(macro_value(n) == v for n, v in sat_macros.items())
+    if sat_ok:
+        check("Template Bridge Probe: ngưỡng SAT là macro", "ĐẠT", "MER/SNR/EbNo 5 dB, signal -50 dBm, theo preset Default trong full_config.xml")
+    else:
+        check("Template Bridge Probe: ngưỡng SAT là macro", "LỖI", f"macro SAT sai: {{n: macro_value(n) for n in sat_macros}}")
+    # Triggers/graphs ở top-level, không lồng trong template (lỗi
+    # import lần 1 của ProView 24/12/2026).
+    nested = "\n      triggers:" in text or "\n      graphs:" in text
+    top = "\n  triggers:" in text and "\n  graphs:" in text
+    if not nested and top:
+        check("Template Bridge Probe: triggers/graphs ở top-level (Zabbix 7.0)", "ĐẠT", "không còn triggers/graphs lồng trong template")
+    else:
+        check("Template Bridge Probe: triggers/graphs ở top-level (Zabbix 7.0)", "LỖI", "triggers/graphs còn lồng trong template hoặc thiếu ở top-level")
+    # Mọi giá trị là chuỗi (lỗi import lần 2 của ProView).
+    bad_num = re.search(r"(?m)^\s+(width|height|yaxismin|yaxismax|percent_left|percent_right|ymin_item_1|ymax_item_1|sortorder): \d+\s*$", text)
+    bad_bool = re.search(r"(?m)^\s+show_(work_period|triggers|legend|3d): (true|false)\s*$", text)
+    if not bad_num and not bad_bool:
+        check("Template Bridge Probe: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
+    else:
+        check("Template Bridge Probe: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
+    # Biểu thức trigger cú pháp hàm mới (lỗi import lần 6 của ProView):
+    # 4 expression (fetch, joined, sat1, snmp), 0 recovery_expression,
+    # tất cả đều tham chiếu đúng tên template.
+    expr_lines = re.findall(r"(?m)^\s+expression: '([^']+)'", text)
+    rec_lines = re.findall(r"(?m)^\s+recovery_expression: '([^']+)'", text)
+    old_expr = [e for e in expr_lines + rec_lines if "{VTC" in e]
+    new_expr = [e for e in expr_lines if "/VTC Bridge Probe/" in e]
+    if not old_expr and len(new_expr) == 4 and not rec_lines:
+        check("Template Bridge Probe: biểu thức trigger cú pháp 7.0", "ĐẠT", "4 expression dạng hàm mới, không còn cú pháp cũ, không có recovery_expression")
+    else:
+        check("Template Bridge Probe: biểu thức trigger cú pháp 7.0", "LỖI", f"còn cú pháp cũ: {old_expr}; dạng mới: {len(new_expr)}/4 expression, recovery: {len(rec_lines)}")
+    # Lifetime discovery rule >= 1h (lỗi import lần 5 của ProView).
+    def to_seconds(v):
+        m = re.fullmatch(r"(\d+)([smhdw])", v.strip())
+        if not m:
+            return None
+        return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+    lifetimes = re.findall(r"(?m)^\s+lifetime: (\S+)\s*$", text)
+    bad_life = [v for v in lifetimes if (s := to_seconds(v)) is None or not (s == 0 or 3600 <= s <= 788400000)]
+    if lifetimes and not bad_life:
+        check("Template Bridge Probe: lifetime discovery rule >= 1h", "ĐẠT", f"{lifetimes}")
+    else:
+        check("Template Bridge Probe: lifetime discovery rule >= 1h", "LỖI", f"lifetime sai: {bad_life}")
+    # UUID 32 ký tự hex, không trùng (lỗi import lần 4 của ProView).
+    uuids = re.findall(r"(?m)^\s+-\s*uuid: ([0-9a-fA-F-]+)\s*$", text)
+    bad_uuid = [u for u in uuids if not re.fullmatch(r"[0-9a-f]{32}", u)]
+    if uuids and not bad_uuid and len(set(uuids)) == len(uuids):
+        check("Template Bridge Probe: uuid 32 ký tự hex, không trùng", "ĐẠT", f"{len(uuids)} uuid")
+    else:
+        check("Template Bridge Probe: uuid 32 ký tự hex, không trùng", "LỖI", f"sai định dạng: {bad_uuid[:3]}" if bad_uuid else f"trùng uuid: {len(uuids) - len(set(uuids))} cái")
+    # drawtype là hằng Zabbix 7.0 (lỗi import lần 3 của ProView).
+    drawtypes = set(re.findall(r"(?m)^\s+drawtype: (\S+)\s*$", text))
+    ok_draw = {"SINGLE_LINE", "FILLED_REGION", "BOLD_LINE", "DOTTED_LINE", "DASHED_LINE", "GRADIENT_LINE"}
+    if drawtypes and drawtypes <= ok_draw:
+        check("Template Bridge Probe: drawtype là hằng Zabbix 7.0", "ĐẠT", f"{sorted(drawtypes)}")
+    else:
+        check("Template Bridge Probe: drawtype là hằng Zabbix 7.0", "LỖI", f"drawtype lạ: {sorted(drawtypes - ok_draw) or 'không có drawtype'}")
+    # KHÔNG có item CALCULATED: bài học 24/12/2026, item calculated
+    # proview.tuner.locked bị Not supported trên cả 3 host vì Zabbix
+    # không đổi tên template trong công thức thành tên host. Giá trị
+    # suy ra phải là trigger đọc thẳng trên item nguồn.
+    if "type: CALCULATED" not in text:
+        check("Template Bridge Probe: không có item CALCULATED", "ĐẠT", "không dùng công thức tham chiếu tên template")
+    else:
+        check("Template Bridge Probe: không có item CALCULATED", "LỖI", "còn item CALCULATED, Zabbix không đổi tên template trong công thức thành tên host")
+    # KHÔNG có item ICMP: host probe-bridge-hn đã gắn template ICMP
+    # Ping, định nghĩa lại icmpping/icmppingloss/icmppingsec trong
+    # template này sẽ trùng key khi gắn host. Mô tả template ghi rõ
+    # lý do, master item HTTP là health check thay cho ping.
+    if "key: 'icmpping'" not in text and "key: 'icmppingloss'" not in text and "key: 'icmppingsec'" not in text:
+        check("Template Bridge Probe: không có item ICMP (tránh trùng key)", "ĐẠT", "icmpping/loss/sec đã có ở template ICMP Ping, template này dùng master HTTP làm health check")
+    else:
+        check("Template Bridge Probe: không có item ICMP (tránh trùng key)", "LỖI", "còn item icmpping trong template, sẽ trùng key với template ICMP Ping trên host")
+    # Item DEPENDENT: 9 tĩnh + 3 prototype + 1 discovery rule, tất cả
+    # đều lấy master là bridge.eii.config. XPath dùng XMLPATH (hằng
+    # đúng của Zabbix 7.0, không phải XPATH), 12 bước XMLPATH và 1
+    # bước XML_TO_JSON trên discovery rule.
+    n_dep = text.count("type: DEPENDENT")
+    n_master = text.count("master_item:")
+    n_master_key = text.count("key: 'bridge.eii.config'")
+    n_xmlpath = text.count("type: XMLPATH")
+    n_xml2json = text.count("type: XML_TO_JSON")
+    if n_dep == 13 and n_master == 13 and n_master_key == 14 and n_xmlpath == 12 and n_xml2json == 1 and "type: XPATH" not in text:
+        check("Template Bridge Probe: item DEPENDENT + XMLPATH trên master", "ĐẠT", "13 DEPENDENT (9 item + 3 prototype + 1 rule), 13 master_item trỏ bridge.eii.config, 12 bước XMLPATH, 1 bước XML_TO_JSON, không dùng XPATH sai hằng")
+    else:
+        check("Template Bridge Probe: item DEPENDENT + XMLPATH trên master", "LỖI", f"DEPENDENT {n_dep}/13, master_item {n_master}/13, master key {n_master_key}/14, XMLPATH {n_xmlpath}/12, XML_TO_JSON {n_xml2json}/1, hoặc còn type XPATH")
+    # LLD bảng stream: 7 macro JSONPath, 3 prototype, không có
+    # trigger prototype (trigger tổng trên item tĩnh đã bao quát).
+    lld_ok = (
+        "key: bridge.streams.discovery" in text
+        and text.count("lld_macro: ") == 7
+        and all(m in text for m in ["{#STREAM}", "{#ADDR}", "{#PORT}", "{#TUNINGID}", "{#PRESET}", "{#JOIN}", "{#MONITORETR}"])
+        and "key: 'bridge.stream.joined[{#STREAM}]'" in text
+        and "key: 'bridge.stream.monitoretr[{#STREAM}]'" in text
+        and "key: 'bridge.stream.preset[{#STREAM}]'" in text
+        and "trigger_prototypes:" not in text
+    )
+    if lld_ok:
+        check("Template Bridge Probe: LLD streams từ XML", "ĐẠT", "discovery bridge.streams.discovery + 7 macro JSONPath + 3 prototype, không có trigger prototype")
+    else:
+        check("Template Bridge Probe: LLD streams từ XML", "LỖI", "thiếu discovery streams, macro JSONPath, prototype hoặc còn trigger prototype")
+    # XPath trong template phải trả đúng giá trị trên file
+    # export XML mới nhất (Dũng tải từ Data > Eii, full_config*.xml
+    # trong user/files). Dùng xml.etree (stdlib) với dạng tương
+    # đương của từng XPath: count bằng findall, string bằng
+    # text/attribute. Nếu không có file XML nào ở máy này thì
+    # bỏ qua, không báo lỗi.
+    import xml.etree.ElementTree as ET
+    xml_files = sorted((REPO_ROOT.parent / "user" / "files").glob("full_config*.xml"), key=lambda p: p.stat().st_mtime)
+    xml_path = xml_files[-1] if xml_files else None
+    if xml_path is None or not xml_path.is_file():
+        check("Template Bridge Probe: XPath khớp full_config.xml thật", "BỎ QUA", "không thấy file full_config*.xml trong user/files ở máy này")
+    else:
+        try:
+            root = ET.parse(xml_path).getroot()
+            got = {
+                "streams": len(root.findall("probe/core/setup/mcastnames/mclist/mcastChannel")),
+                "joined": len(root.findall("probe/core/setup/mcastnames/mclist/mcastChannel[@join='true']")),
+                "etr": len(root.findall("probe/core/setup/mcastnames/mclist/mcastChannel[@monitorEtr='true']")),
+                "sat1": len(root.findall("probe/core/sat1/sat1Tunings/satTuningList/preset")),
+                "sat2": len(root.findall("probe/core/sat2/sat2Tunings/satTuningList/preset")),
+                "trapdest": sum(
+                    1 for n in ("snmpTrapDestination1", "snmpTrapDestination2", "snmpTrapDestination3")
+                    if (el := root.find(f"probe/core/setup/params/{n}")) is not None and el.text != "0.0.0.0"
+                ),
+                "ntp": len(root.findall("probe/core/setup/params/useTimeServer[.='true']")),
+                "release": root.get("release"),
+                "crc": root.get("crc"),
+                "proto_join": len(root.findall("probe/core/setup/mcastnames/mclist/mcastChannel[@name='NC_239.100.100.1'][@join='true']")),
+                "proto_etr": len(root.findall("probe/core/setup/mcastnames/mclist/mcastChannel[@name='NC_239.100.100.1'][@monitorEtr='true']")),
+                "proto_preset": root.find("probe/core/setup/mcastnames/mclist/mcastChannel[@name='NC_239.100.100.1']").get("tpreset"),
+            }
+            want = {
+                "streams": 6, "joined": 0, "etr": 0, "sat1": 1, "sat2": 0,
+                "trapdest": 1, "ntp": 0, "release": "5.3.0-9", "crc": "9495ef99",
+                "proto_join": 0, "proto_etr": 0, "proto_preset": "HDTV",
+            }
+            bad_xpath = {k: got[k] for k in want if got[k] != want[k]}
+            if not bad_xpath:
+                check("Template Bridge Probe: XPath khớp full_config.xml thật", "ĐẠT", f"6 stream, 0 joined, 0 ETR, SAT1 1, SAT2 0, trapdest 1, NTP off, release 5.3.0-9, crc 9495ef99, prototype mẫu NC_239.100.100.1 đúng ({xml_path.name})")
+            else:
+                check("Template Bridge Probe: XPath khớp full_config.xml thật", "LỖI", f"XPath trả sai trên XML thật: {bad_xpath}")
+        except Exception as e:
+            check("Template Bridge Probe: XPath khớp full_config.xml thật", "LỖI", f"không parse được {xml_path.name}: {e}")
+    # Trap: chỉ có catch-all snmptrap[], chưa có trap đặt tên vì
+    # không có MIB Bridge trong repo. Trap destination 1 trên probe
+    # đã là 192.168.90.10 nên trap có thể tới ngay khi có item.
+    trap_ok = (
+        "key: 'snmptrap[]'" in text
+        and 'snmptrap["' not in text
+    )
+    if trap_ok:
+        check("Template Bridge Probe: trap items", "ĐẠT", "chỉ catch-all snmptrap[], chưa có trap đặt tên (không có MIB Bridge, xem trap thật rồi mới thêm)")
+    else:
+        check("Template Bridge Probe: trap items", "LỖI", "thiếu catch-all snmptrap[] hoặc đã có trap đặt tên khi chưa có MIB")
+    # Dashboard trong template (đối chiếu template ProView/ProStream):
+    # 4 widget item, không có graphprototype.
+    dash_ok = (
+        "name: 'Bridge Probe overview'" in text
+        and text.count("type: item") == 4
+        and "type: graphprototype" not in text
+    )
+    if dash_ok:
+        check("Template Bridge Probe: dashboard trong template", "ĐẠT", "4 widget item 'Bridge Probe overview'")
+    else:
+        check("Template Bridge Probe: dashboard trong template", "LỖI", "thiếu dashboard, widget item hoặc có graphprototype thừa")
+    # recovery_expression chỉ đi kèm recovery_mode RECOVERY_EXPRESSION
+    # (lỗi import lần 8 của ProView 24/12/2026). Template này không
+    # dùng recovery_expression: cả 4 trigger đều recovery_mode
+    # EXPRESSION, hồi phục khi điều kiện sai.
+    rec_mode = None
+    rec_ok = True
+    rec_expr_count = 0
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("recovery_mode:"):
+            rec_mode = s.split(":", 1)[1].strip()
+        elif s.startswith("recovery_expression:"):
+            rec_expr_count += 1
+            if rec_mode != "RECOVERY_EXPRESSION":
+                rec_ok = False
+    rec_ok = rec_ok and rec_expr_count == 0 and text.count("recovery_mode: EXPRESSION") == 4
+    if rec_ok:
+        check("Template Bridge Probe: recovery_mode của trigger", "ĐẠT", "4 trigger đều EXPRESSION, không có recovery_expression")
+    else:
+        check("Template Bridge Probe: recovery_mode của trigger", "LỖI", "trigger có recovery_expression nhưng recovery_mode không phải RECOVERY_EXPRESSION (import lỗi 'should be empty')")
+    # Mọi key mà expression và recovery_expression tham chiếu phải
+    # tồn tại trong file (lỗi import lần 9 của ProView 24/12/2026).
+    defined_keys = set()
+    for m in re.finditer(r"^\s*key: (?:'([^']+)'|(\S+))\s*$", text, re.M):
+        defined_keys.add(m.group(1) or m.group(2))
+    defined_keys -= {"bridge.streams.discovery"}
+    expr_texts = re.findall(r"^\s*(?:recovery_)?expression: '([^']+)'", text, re.M)
+    referenced_keys = set()
+    for expr in expr_texts:
+        referenced_keys |= set(re.findall(r"/VTC Bridge Probe/([^,\)]+)", expr))
+    missing_keys = sorted(referenced_keys - defined_keys)
+    if not missing_keys:
+        check("Template Bridge Probe: key trong trigger expression đều tồn tại", "ĐẠT", f"{len(referenced_keys)} key tham chiếu, đều có item hoặc item prototype trong file")
+    else:
+        check("Template Bridge Probe: key trong trigger expression đều tồn tại", "LỖI", f"key tham chiếu nhưng không có item: {missing_keys} (import lỗi 'Incorrect item key')")
+    # Graph: 1 graph, 2 item (streams configured + joined), kiểu
+    # đường SINGLE_LINE.
+    graph_ok = (
+        "name: 'Bridge Probe: Streams configured vs joined'" in text
+        and "key: bridge.config.streams" in text
+        and "key: bridge.streams.joined" in text
+        and text.count("drawtype: SINGLE_LINE") == 2
+    )
+    if graph_ok:
+        check("Template Bridge Probe: graph streams", "ĐẠT", "1 graph configured vs joined, 2 đường SINGLE_LINE")
+    else:
+        check("Template Bridge Probe: graph streams", "LỖI", "thiếu graph streams hoặc sai drawtype")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Kiểm tra GĐA VTC-MON, in ĐẠT/LỖI từng mục.")
     parser.add_argument("--only-local", action="store_true", help="Chỉ kiểm tra file local, không cần Zabbix/Docker đang chạy.")
@@ -1077,6 +1358,7 @@ def main():
     check_security_doc()
     check_template_proview()
     check_template_prostream()
+    check_template_bridge()
     if not args.only_local:
         check_live()
 
