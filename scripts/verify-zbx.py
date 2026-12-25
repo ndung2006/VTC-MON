@@ -811,6 +811,255 @@ def check_template_proview():
         check("Template ProView 7100 v2: key trong trigger expression đều tồn tại", "LỖI", f"key tham chiếu nhưng không có item: {missing_keys} (import lỗi 'Incorrect item key')")
 
 
+def check_template_prostream():
+    """Template ProStream 9100 (GĐB): file export YAML phải tồn tại, tên
+    template đúng như CSV, mọi item SNMP dùng cú pháp walk[]/get[]
+    (kể cả discovery[] cho LLD), không có giá trị community thật
+    trong file — community chỉ là tham chiếu macro {$SNMP_COMMUNITY}
+    (P0-7). Không import yaml: kiểm tra bằng chuỗi, giữ script
+    stdlib-only."""
+    path = REPO_ROOT / "templates" / "VTC Harmonic ProStream by SNMP.yaml"
+    if not path.is_file():
+        check("Template ProStream 9100: file export YAML", "LỖI", "không thấy templates/VTC Harmonic ProStream by SNMP.yaml")
+        return
+    text = path.read_text(encoding="utf-8")
+    if "template: 'VTC Harmonic ProStream by SNMP'" in text:
+        check("Template ProStream 9100: tên template", "ĐẠT", "khớp tên trong inventory/thiet-bi.csv")
+    else:
+        check("Template ProStream 9100: tên template", "LỖI", "tên template không đúng 'VTC Harmonic ProStream by SNMP'")
+    oids = re.findall(r"snmp_oid: '([^']+)'", text)
+    bad = [o for o in oids if not (o.startswith("get[") or o.startswith("walk[") or o.startswith("discovery["))]
+    if oids and not bad:
+        check("Template ProStream 9100: item SNMP dùng walk[]/get[]", "ĐẠT", f"{len(oids)} snmp_oid, không có OID kiểu cũ")
+    elif not oids:
+        check("Template ProStream 9100: item SNMP dùng walk[]/get[]", "LỖI", "không tìm thấy snmp_oid nào trong file")
+    else:
+        check("Template ProStream 9100: item SNMP dùng walk[]/get[]", "LỖI", f"OID kiểu cũ (dùng poller đồng bộ): {bad}")
+    if "{$SNMP_COMMUNITY}" in text and "public" not in text.lower():
+        check("Template ProStream 9100: community là macro, không lộ giá trị", "ĐẠT", "chỉ tham chiếu {$SNMP_COMMUNITY}, không có giá trị thật")
+    else:
+        check("Template ProStream 9100: community là macro, không lộ giá trị", "LỖI", "thiếu tham chiếu {$SNMP_COMMUNITY} hoặc lộ giá trị community trong file")
+    # Ngưỡng duy nhất là mất gói ICMP, dùng macro như ProView.
+    def macro_value(name):
+        m = re.search(
+            r"macro: '\{\$" + name + r"\}'\s*\n\s+value: '([^']+)'", text
+        )
+        return m.group(1) if m else None
+
+    if macro_value("ICMP_LOSS_WARN") == "20":
+        check("Template ProStream 9100: ngưỡng là macro", "ĐẠT", "ngưỡng mất gói ICMP dùng {$ICMP_LOSS_WARN}=20")
+    else:
+        check("Template ProStream 9100: ngưỡng là macro", "LỖI", f"{{$ICMP_LOSS_WARN}}={macro_value('ICMP_LOSS_WARN')}")
+    # Triggers/graphs ở top-level, không lồng trong template (lỗi
+    # import lần 1 của ProView 24/12/2026).
+    nested = "\n      triggers:" in text or "\n      graphs:" in text
+    top = "\n  triggers:" in text and "\n  graphs:" in text
+    if not nested and top:
+        check("Template ProStream 9100: triggers/graphs ở top-level (Zabbix 7.0)", "ĐẠT", "không còn triggers/graphs lồng trong template")
+    else:
+        check("Template ProStream 9100: triggers/graphs ở top-level (Zabbix 7.0)", "LỖI", "triggers/graphs còn lồng trong template hoặc thiếu ở top-level")
+    # Mọi giá trị là chuỗi (lỗi import lần 2 của ProView).
+    bad_num = re.search(r"(?m)^\s+(width|height|yaxismin|yaxismax|percent_left|percent_right|ymin_item_1|ymax_item_1|sortorder): \d+\s*$", text)
+    bad_bool = re.search(r"(?m)^\s+show_(work_period|triggers|legend|3d): (true|false)\s*$", text)
+    if not bad_num and not bad_bool:
+        check("Template ProStream 9100: mọi giá trị là chuỗi (Zabbix 7.0)", "ĐẠT", "không còn số hay true/false trần trong file")
+    else:
+        check("Template ProStream 9100: mọi giá trị là chuỗi (Zabbix 7.0)", "LỖI", f"số/boolean trần còn lại: {(bad_num.group(0).strip() if bad_num else '')} {(bad_bool.group(0).strip() if bad_bool else '')}")
+    # Biểu thức trigger cú pháp hàm mới (lỗi import lần 6 của ProView):
+    # 22 expression (3 tĩnh + 4 severity + 15 trap đặt tên) và 19
+    # recovery_expression (4 severity + 15 trap), tất cả đều tham
+    # chiếu đúng tên template. Hàm length() là tên đúng của Zabbix
+    # 7.0 cho độ dài chuỗi, không phải strlen() cũ.
+    expr_lines = re.findall(r"(?m)^\s+expression: '([^']+)'", text)
+    rec_lines = re.findall(r"(?m)^\s+recovery_expression: '([^']+)'", text)
+    old_expr = [e for e in expr_lines + rec_lines if "{VTC" in e]
+    new_expr = [e for e in expr_lines if "/VTC Harmonic ProStream by SNMP/" in e]
+    new_rec = [e for e in rec_lines if "/VTC Harmonic ProStream by SNMP/" in e]
+    if not old_expr and len(new_expr) == 22 and len(new_rec) == 19:
+        check("Template ProStream 9100: biểu thức trigger cú pháp 7.0", "ĐẠT", "22 expression + 19 recovery_expression dạng hàm mới, không còn cú pháp cũ")
+    else:
+        check("Template ProStream 9100: biểu thức trigger cú pháp 7.0", "LỖI", f"còn cú pháp cũ: {old_expr}; dạng mới: {len(new_expr)}/22 expression, {len(new_rec)}/19 recovery")
+    # Lifetime discovery rule >= 1h (lỗi import lần 5 của ProView).
+    def to_seconds(v):
+        m = re.fullmatch(r"(\d+)([smhdw])", v.strip())
+        if not m:
+            return None
+        return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+    lifetimes = re.findall(r"(?m)^\s+lifetime: (\S+)\s*$", text)
+    bad_life = [v for v in lifetimes if (s := to_seconds(v)) is None or not (s == 0 or 3600 <= s <= 788400000)]
+    if lifetimes and not bad_life:
+        check("Template ProStream 9100: lifetime discovery rule >= 1h", "ĐẠT", f"{lifetimes}")
+    else:
+        check("Template ProStream 9100: lifetime discovery rule >= 1h", "LỖI", f"lifetime sai: {bad_life}")
+    # UUID 32 ký tự hex, không trùng (lỗi import lần 4 của ProView).
+    uuids = re.findall(r"(?m)^\s+-\s*uuid: ([0-9a-fA-F-]+)\s*$", text)
+    bad_uuid = [u for u in uuids if not re.fullmatch(r"[0-9a-f]{32}", u)]
+    if uuids and not bad_uuid and len(set(uuids)) == len(uuids):
+        check("Template ProStream 9100: uuid 32 ký tự hex, không trùng", "ĐẠT", f"{len(uuids)} uuid")
+    else:
+        check("Template ProStream 9100: uuid 32 ký tự hex, không trùng", "LỖI", f"sai định dạng: {bad_uuid[:3]}" if bad_uuid else f"trùng uuid: {len(uuids) - len(set(uuids))} cái")
+    # drawtype là hằng Zabbix 7.0 (lỗi import lần 3 của ProView).
+    drawtypes = set(re.findall(r"(?m)^\s+drawtype: (\S+)\s*$", text))
+    ok_draw = {"SINGLE_LINE", "FILLED_REGION", "BOLD_LINE", "DOTTED_LINE", "DASHED_LINE", "GRADIENT_LINE"}
+    if drawtypes and drawtypes <= ok_draw:
+        check("Template ProStream 9100: drawtype là hằng Zabbix 7.0", "ĐẠT", f"{sorted(drawtypes)}")
+    else:
+        check("Template ProStream 9100: drawtype là hằng Zabbix 7.0", "LỖI", f"drawtype lạ: {sorted(drawtypes - ok_draw) or 'không có drawtype'}")
+    # KHÔNG có item CALCULATED: bài học 24/12/2026, item calculated
+    # proview.tuner.locked bị Not supported trên cả 3 host vì Zabbix
+    # không đổi tên template trong công thức thành tên host. Giá trị
+    # suy ra phải là trigger đọc thẳng trên item nguồn.
+    if "type: CALCULATED" not in text:
+        check("Template ProStream 9100: không có item CALCULATED", "ĐẠT", "không dùng công thức tham chiếu tên template")
+    else:
+        check("Template ProStream 9100: không có item CALCULATED", "LỖI", "còn item CALCULATED, Zabbix không đổi tên template trong công thức thành tên host")
+    # Bốn scalar của MIB ProStream: serial, alarm version, last alarm
+    # ID và time. Đây là toàn bộ số đo poll được của MIB này; vai trò
+    # Master/Slave, nhiệt độ, NTP và CW chỉ tồn tại dưới dạng trap.
+    scalars_ok = (
+        "get[1.3.6.1.4.1.1563.1.2.1]" in text
+        and "get[1.3.6.1.4.1.1563.1.1.1.1]" in text
+        and "get[1.3.6.1.4.1.1563.1.1.1.2]" in text
+        and "get[1.3.6.1.4.1.1563.1.1.1.3]" in text
+    )
+    if scalars_ok:
+        check("Template ProStream 9100: 4 scalar của MIB", "ĐẠT", "serial + alarm version + last alarm ID + last alarm time")
+    else:
+        check("Template ProStream 9100: 4 scalar của MIB", "LỖI", "thiếu OID scalar của HARMONIC-PROSTREAM-MIB")
+    # LLD bảng trap client: 3 cột IpAddr (.2), TrapReplayMode (.3),
+    # Status (.4); Index (.1) là chỉ số hàng.
+    client_ok = (
+        "key: prostream.alarmclients.discovery" in text
+        and "get[1.3.6.1.4.1.1563.1.1.2.1.2.{#SNMPINDEX}]" in text
+        and "get[1.3.6.1.4.1.1563.1.1.2.1.3.{#SNMPINDEX}]" in text
+        and "get[1.3.6.1.4.1.1563.1.1.2.1.4.{#SNMPINDEX}]" in text
+    )
+    if client_ok:
+        check("Template ProStream 9100: LLD bảng trap client", "ĐẠT", "discovery prostream.alarmclients.discovery + 3 item prototype")
+    else:
+        check("Template ProStream 9100: LLD bảng trap client", "LỖI", "thiếu discovery bảng trap client hoặc OID cột .2/.3/.4")
+    # Trap: catch-all snmptrap[] + 15 trap đặt tên + 1 item severity
+    # DEPENDENT. snmptrap[] không có regexp thì bắt mọi trap (tài liệu
+    # Zabbix 7.0, mục SNMP trap).
+    named_traps = [
+        "hMasterOFFState", "hSlaveONState", "hNTPConnectionFailure",
+        "hFailureGeneratingCW", "hGotNewConfiguration",
+        "hCPCCardTempSenseExceedLimits", "hCPCCardVoltageError",
+        "hCPCCardHwFailure", "hRedundancyPrimaryDeviceInactive",
+        "hRedundancyBackupDeviceActive", "hRedundancyNoAvailableBackup",
+        "hRedundancyNoAvailablePrimary", "hNoCWSIsActive", "hCWSFailed",
+        "hSCSECMGConnectionFailure",
+    ]
+    trap_ok = (
+        "key: 'snmptrap[]'" in text
+        and all(f'key: \'snmptrap["{n}"]\'' in text for n in named_traps)
+        and "key: 'prostream.trap.alarm.severity'" in text
+        and "type: DEPENDENT" in text
+        and "master_item:" in text
+    )
+    if trap_ok:
+        check("Template ProStream 9100: trap items", "ĐẠT", "catch-all snmptrap[] + 15 trap đặt tên + severity DEPENDENT")
+    else:
+        check("Template ProStream 9100: trap items", "LỖI", "thiếu catch-all, trap đặt tên hoặc item severity DEPENDENT")
+    # Severity: thang 1-7 của HAlarmSeverityType (khác thang 0/4/5/6
+    # của ProView), valuemap đủ 7 mức, 4 trigger theo mức.
+    sev_ok = (
+        "name: 'ProStream alarm severity'" in text
+        and all(f"newvalue: {n}" in text for n in
+                ["Inform", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency"])
+        and "expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)>=6'" in text
+        and "expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)=5'" in text
+        and "expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)=4'" in text
+        and "expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)=3'" in text
+    )
+    if sev_ok:
+        check("Template ProStream 9100: severity trap thang 1-7", "ĐẠT", "valuemap 7 mức + 4 trigger Disaster/High/Average/Warning")
+    else:
+        check("Template ProStream 9100: severity trap thang 1-7", "LỖI", "thiếu valuemap 1-7 hoặc trigger theo mức severity")
+    # Regex severity: tách đúng số mức khỏi 4 dạng trap mẫu dựng từ
+    # MIB (tên MIB + OID số, INTEGER: 5 + INTEGER: critical(5)) và
+    # không khớp nhầm varbind khác.
+    sev_rx_m = re.search(
+        r"key: 'prostream\.trap\.alarm\.severity'.*?- type: REGEX\s*\n\s+parameters:\s*\n\s+- '([^']+)'",
+        text, re.S)
+    sev_samples = [
+        ("trapSeverity.0 = INTEGER: critical(5)", "5"),
+        ("1.3.6.1.4.1.1563.1.1.3.1.3.0 = INTEGER: 5", "5"),
+        ("trapSeverity.0 = INTEGER: emergency(7)", "7"),
+        ("trapSeverity.0 = INTEGER: warning(3)", "3"),
+        ("trapAlarmID.0 = INTEGER: 42", None),
+    ]
+    sev_rx_ok = False
+    if sev_rx_m:
+        try:
+            rx = re.compile(sev_rx_m.group(1))
+            sev_rx_ok = all(
+                (rx.search(s).group(1) if rx.search(s) else None) == want
+                for s, want in sev_samples)
+        except re.error:
+            sev_rx_ok = False
+    if sev_rx_ok:
+        check("Template ProStream 9100: regex severity tách đúng mức", "ĐẠT", "5 mẫu trap (tên MIB + OID số, critical(5) + bare) đều đúng")
+    else:
+        check("Template ProStream 9100: regex severity tách đúng mức", "LỖI", "regex severity không tách đúng mức từ trap mẫu")
+    # 15 trigger trap đặt tên: length(last(snmptrap[...])))>0, recovery
+    # nodata 10m. Trigger tham chiếu trực tiếp key snmptrap["..."] (có
+    # dấu nháy trong key) — dạng này dùng trong trigger expression của
+    # Zabbix (ví dụ snmptrap["linkDown"] trong tài liệu và diễn đàn).
+    named_trig_ok = all(
+        f"length(last(/VTC Harmonic ProStream by SNMP/snmptrap[\"{n}\"]))>0" in text
+        and f"nodata(/VTC Harmonic ProStream by SNMP/snmptrap[\"{n}\"],10m)=1" in text
+        for n in named_traps)
+    if named_trig_ok:
+        check("Template ProStream 9100: 15 trigger trap đặt tên", "ĐẠT", "length(last(snmptrap[...]))>0 + recovery nodata 10m")
+    else:
+        check("Template ProStream 9100: 15 trigger trap đặt tên", "LỖI", "thiếu trigger length()>0 hoặc recovery nodata cho trap đặt tên")
+    # Dashboard trong template (đối chiếu template ProView): 4 widget
+    # item, không có graphprototype (không có graph prototype số liệu).
+    dash_ok = (
+        "name: 'ProStream 9100 overview'" in text
+        and text.count("type: item") == 4
+        and "type: graphprototype" not in text
+    )
+    if dash_ok:
+        check("Template ProStream 9100: dashboard trong template", "ĐẠT", "4 widget item 'ProStream 9100 overview'")
+    else:
+        check("Template ProStream 9100: dashboard trong template", "LỖI", "thiếu dashboard, widget item hoặc có graphprototype thừa")
+    # recovery_expression chỉ đi kèm recovery_mode RECOVERY_EXPRESSION
+    # (lỗi import lần 8 của ProView 24/12/2026).
+    rec_mode = None
+    rec_ok = True
+    rec_expr_count = 0
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("recovery_mode:"):
+            rec_mode = s.split(":", 1)[1].strip()
+        elif s.startswith("recovery_expression:"):
+            rec_expr_count += 1
+            if rec_mode != "RECOVERY_EXPRESSION":
+                rec_ok = False
+    rec_ok = rec_ok and rec_expr_count == 19 and text.count("recovery_mode: RECOVERY_EXPRESSION") == 19
+    if rec_ok:
+        check("Template ProStream 9100: recovery_mode của trigger có recovery_expression", "ĐẠT", "19 trigger (4 severity + 15 trap đặt tên) dùng RECOVERY_EXPRESSION, các trigger khác giữ EXPRESSION")
+    else:
+        check("Template ProStream 9100: recovery_mode của trigger có recovery_expression", "LỖI", "trigger có recovery_expression nhưng recovery_mode không phải RECOVERY_EXPRESSION (import lỗi 'should be empty')")
+    # Mọi key mà expression và recovery_expression tham chiếu phải
+    # tồn tại trong file (lỗi import lần 9 của ProView 24/12/2026).
+    defined_keys = set()
+    for m in re.finditer(r"^\s*key: (?:'([^']+)'|(\S+))\s*$", text, re.M):
+        defined_keys.add(m.group(1) or m.group(2))
+    defined_keys -= {"prostream.alarmclients.discovery"}
+    expr_texts = re.findall(r"^\s*(?:recovery_)?expression: '([^']+)'", text, re.M)
+    referenced_keys = set()
+    for expr in expr_texts:
+        referenced_keys |= set(re.findall(r"/VTC Harmonic ProStream by SNMP/([^,\)]+)", expr))
+    missing_keys = sorted(referenced_keys - defined_keys)
+    if not missing_keys:
+        check("Template ProStream 9100: key trong trigger expression đều tồn tại", "ĐẠT", f"{len(referenced_keys)} key tham chiếu, đều có item hoặc item prototype trong file")
+    else:
+        check("Template ProStream 9100: key trong trigger expression đều tồn tại", "LỖI", f"key tham chiếu nhưng không có item: {missing_keys} (import lỗi 'Incorrect item key')")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Kiểm tra GĐA VTC-MON, in ĐẠT/LỖI từng mục.")
     parser.add_argument("--only-local", action="store_true", help="Chỉ kiểm tra file local, không cần Zabbix/Docker đang chạy.")
@@ -827,6 +1076,7 @@ def main():
     check_trap_shipper_tls()
     check_security_doc()
     check_template_proview()
+    check_template_prostream()
     if not args.only_local:
         check_live()
 

@@ -1,0 +1,1002 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 02bf549f6de246199451574343b95b58
+      name: Templates
+  templates:
+    - uuid: 354aea40312f4956b9acb9b6f74b3a54
+      template: 'VTC Harmonic ProStream by SNMP'
+      name: 'VTC Harmonic ProStream by SNMP'
+      description: |
+        Template for Harmonic ProStream 9100 Mux/StatMux, 1+1 pair.
+        MIB used: HARMONIC-PROSTREAM-MIB (prostream branch 1.3.6.1.4.1.1563.1),
+        plus SNMPv2-MIB. All SNMP items use walk[]/get[] syntax (async SNMP
+        pollers). Community is only the {$SNMP_COMMUNITY} secret macro
+        reference, never a literal value.
+
+        The two hosts (mux-prostream-9100-main and mux-prostream-9100-backup)
+        share this template; each host traps are matched by its SNMP interface
+        IP. The hosts have no IP yet (KTCN to provide); this template was built
+        from the MIB only and has NOT been checked against a live device.
+
+        What it monitors:
+        - Reachability: ICMP ping, loss, response time.
+        - Identity: sysName, sysDescr, sysObjectID, sysUpTime, platform serial
+          number, alarm server version, last alarm ID and time.
+        - Configured SNMP trap clients (prostreamAlarmClientTable) via LLD,
+          read-only, to verify the device sends traps to the Zabbix server.
+        - SNMP traps: one catch-all item receives every trap, a DEPENDENT item
+          splits the trapSeverity varbind out by regex, and severity triggers
+          fire by severity (alert 6 and emergency 7 Disaster, critical 5 High,
+          error 4 Average, warning 3 Warning). Fifteen named traps have their
+          own items and triggers: Master OFF, Slave ON, four redundancy traps,
+          NTP connection failure, CW failure, no CWS active, CWS failed, SCS
+          ECMG connection failure, CPC card temperature, voltage and hardware
+          failure, and new configuration.
+
+        Trap-driven design (read this before assuming a pollable value exists):
+        this MIB defines only four pollable scalars and one trap-client table.
+        There is NO pollable Master/Slave role, temperature value, NTP status
+        or CW status in the MIB; those exist only as traps. Role, hardware,
+        temperature, NTP and CW monitoring is therefore trap-based, not polled.
+        A named trap fires both its dedicated trigger and the severity trigger,
+        so one event shows as two problems by design; the dedicated trigger
+        names the fault, the severity trigger names its severity.
+
+        Trap severity scale (HAlarmSeverityType): inform(1), notice(2),
+        warning(3), error(4), critical(5), alert(6), emergency(7). The severity
+        regex accepts both the MIB-name form (trapSeverity.0 = INTEGER:
+        critical(5)) and the numeric-OID form (1.3.6.1.4.1.1563.1.1.3.1.3.0 =
+        INTEGER: 5) of the trapSeverity varbind.
+
+        Trap OIDs (HARMONIC-PROSTREAM-MIB, branch 1.3.6.1.4.1.1563.1.1.3):
+        hPlatform .2 (Master OFF .13, Slave ON .15, NTP failure .11, CW failure
+        .17, new configuration .19, CPC temp .4, CPC voltage .5, CPC HW failure
+        .6, redundancy .80/.81/.82/.86), hCwsHandler .5 (no CWS .11),
+        hCwsHandlerSon .6 (CWS failed .11), hScs .7 (ECMG connection failure
+        .15). The trap items match traps by NAME (snmptrap["hMasterOFFState"]
+        and friends), which needs snmptrapd in the zbx-snmptraps container to
+        resolve the ProStream MIB names from ./mibs. If a real trap arrives and
+        its text in snmptraps.log shows numeric OIDs instead of names, change
+        the item keys to the numeric OIDs above (enterprise OID plus the
+        specific trap number). The severity regex has NOT been checked against
+        a real trap yet.
+
+        Known gaps (no OID in the MIB, left out on purpose):
+        - No pollable value for Master/Slave role, temperature, NTP status or
+          CW status. Only the trap tells you, so a silent device looks healthy
+          until it sends a trap; the last-alarm items show the most recent
+          alarm ID and time as a heartbeat check.
+        - Per-card temperature traps (ASI, Meteor, GbE, Juno, Ace, Metis cards)
+          and the other 350 trap types (services, streams, EAS, licences,
+          downloads) have no dedicated trigger; they are covered only by the
+          catch-all item and the severity triggers.
+        - No bitrate or service monitoring in this MIB; service and stream
+          health is visible only through traps (hServiceIn, hServiceOut,
+          hStreamout, hTsIn groups).
+
+        Acceptance tests (once KTCN provides the two IPs):
+        - snmpwalk the scalars and the client table from 192.168.90.10 and
+          confirm the values match the ProStream web UI.
+        - Send a test trap and confirm the catch-all item and the severity
+          item update.
+        - Master/Slave switch test: fail the main over to the backup and
+          confirm Master OFF on the main plus Slave ON and backup-active on
+          the backup.
+        - Change a configuration item and confirm hGotNewConfiguration arrives.
+
+      vendor:
+        name: VTC
+        version: 7.0-0
+      groups:
+        - name: Templates
+      macros:
+        - macro: '{$ICMP_LOSS_WARN}'
+          value: '20'
+          description: 'ICMP packet loss (%) above which the high-loss trigger fires.'
+      valuemaps:
+        - uuid: 65cea0eb24744f61ac5d5f56891fb087
+          name: 'ProStream alarm severity'
+          mappings:
+            - value: '1'
+              newvalue: Inform
+            - value: '2'
+              newvalue: Notice
+            - value: '3'
+              newvalue: Warning
+            - value: '4'
+              newvalue: Error
+            - value: '5'
+              newvalue: Critical
+            - value: '6'
+              newvalue: Alert
+            - value: '7'
+              newvalue: Emergency
+        - uuid: 6ee813d409be40a6b8537ea37f1783d3
+          name: 'ProStream trap replay mode'
+          mappings:
+            - value: '0'
+              newvalue: noReplay
+            - value: '1'
+              newvalue: replayCurrent
+        - uuid: 716b93f243824b9ca173e6a8cebacba0
+          name: 'ProStream alarm client status'
+          mappings:
+            - value: '1'
+              newvalue: lock
+            - value: '2'
+              newvalue: unlock
+            - value: '3'
+              newvalue: delete
+      items:
+        - uuid: ac8cf0af5390417494711a35ecaf9719
+          name: 'ProStream: System uptime'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.3.0]'
+          key: 'prostream.system.uptime[sysUpTime.0]'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: 's'
+          description: 'MIB: SNMPv2-MIB. Time in hundredths of a second since the network management portion of the system was last re-initialized.'
+          preprocessing:
+            - type: MULTIPLIER
+              parameters:
+                - '0.01'
+          tags:
+            - tag: component
+              value: system
+        - uuid: ca737bfc74ad41a6abbf546db8590b69
+          name: 'ProStream: System name'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.5.0]'
+          key: 'prostream.system.name[sysName.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Administratively-assigned name for this managed node.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 032f54c8b8fd46d9ab3db306785a0db1
+          name: 'ProStream: System description'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.1.0]'
+          key: 'prostream.system.descr[sysDescr.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Textual description of the entity, including hardware type and software version.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 52266f48e3d54abcaca5cfdeb1d0d445
+          name: 'ProStream: System object ID'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.2.1.1.2.0]'
+          key: 'prostream.system.objectid[sysObjectID.0]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: SNMPv2-MIB. Vendor authoritative identification of the network management subsystem.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: df9132b1b1df41b299d3f466e47d6f97
+          name: 'ProStream: ICMP ping'
+          type: SIMPLE
+          key: 'icmpping'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'Host accessibility via ICMP ping. 1 means up, 0 means down.'
+          tags:
+            - tag: component
+              value: network
+        - uuid: 1500547887ba4c369be94ea5b065d7c6
+          name: 'ProStream: ICMP packet loss'
+          type: SIMPLE
+          key: 'icmppingloss'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: '%'
+          description: 'ICMP packet loss in percent.'
+          tags:
+            - tag: component
+              value: network
+        - uuid: c5262ec5c8ea45eba08b31149188775f
+          name: 'ProStream: ICMP response time'
+          type: SIMPLE
+          key: 'icmppingsec'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: FLOAT
+          units: 's'
+          description: 'ICMP response time in seconds.'
+          tags:
+            - tag: component
+              value: network
+        - uuid: 7db19bf2fbd847518a3e59bffd3ed02b
+          name: 'ProStream: Platform serial number'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.4.1.1563.1.2.1]'
+          key: 'prostream.system.serial[platformSerialNumber]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: HARMONIC-PROSTREAM-MIB platformSerialNumber (1.3.6.1.4.1.1563.1.2.1). Device serial number.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: d9ceb59a3ade44ac856d1946ae87819d
+          name: 'ProStream: Alarm server version'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.4.1.1563.1.1.1.1]'
+          key: 'prostream.alarm.version[prostreamAlarmVersion]'
+          delay: 1h
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: HARMONIC-PROSTREAM-MIB prostreamAlarmVersion (1.3.6.1.4.1.1563.1.1.1.1). Version of the alarm server running on the system.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: ee5f4b3f9ebd4b36b68bd72613b4b7f3
+          name: 'ProStream: Last alarm ID'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.4.1.1563.1.1.1.2]'
+          key: 'prostream.alarm.lastid[prostreamLastAlarmID]'
+          delay: 1m
+          history: 7d
+          trends: 365d
+          status: ENABLED
+          value_type: UNSIGNED
+          description: 'MIB: HARMONIC-PROSTREAM-MIB prostreamLastAlarmID (1.3.6.1.4.1.1563.1.1.1.2). ID of the most recent alarm logged with the agent. Informational only: traps carry the alarm itself.'
+          tags:
+            - tag: component
+              value: system
+        - uuid: c5cbefe04df1422aaed6da02005d9772
+          name: 'ProStream: Last alarm time'
+          type: SNMP_AGENT
+          snmp_oid: 'get[1.3.6.1.4.1.1563.1.1.1.3]'
+          key: 'prostream.alarm.lasttime[prostreamLastAlarmTime]'
+          delay: 1m
+          history: 7d
+          trends: '0'
+          status: ENABLED
+          value_type: CHAR
+          description: 'MIB: HARMONIC-PROSTREAM-MIB prostreamLastAlarmTime (1.3.6.1.4.1.1563.1.1.1.3). Assertion time of the last alarm.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - '1d'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 59746558e030409fbbe05e23537d4797
+          name: 'ProStream: Trap any (catch-all)'
+          type: SNMP_TRAP
+          key: 'snmptrap[]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Catch-all trap item: receives every trap from the device (snmptrap[] with no regexp catches any trap). Master item for prostream.trap.alarm.severity. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, the named trap items below need their keys changed to the numeric OIDs.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 2e3b50b63de94365ace9759aa0506684
+          name: 'ProStream: Trap alarm severity'
+          type: DEPENDENT
+          key: 'prostream.trap.alarm.severity'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: UNSIGNED
+          valuemap:
+            name: 'ProStream alarm severity'
+          description: 'Severity of the alarm carried by the last trap, split out of the trap text by regex preprocessing (field trapSeverity, OID 1.3.6.1.4.1.1563.1.1.3.1.3). Dependent item of the snmptrap[] catch-all item: it takes the raw trap text from the master item, so the severity triggers can reference this item by its own key. Scale: inform(1), notice(2), warning(3), error(4), critical(5), alert(6), emergency(7). The regex accepts the MIB-name form and the numeric-OID form of the varbind, and both INTEGER: 5 and INTEGER: critical(5) value forms. NOT yet checked against a real trap: verify with a real ProStream trap before relying on the severity triggers.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '(?:trapSeverity|1563\.1\.1\.3\.1\.3)[^\n=]*=\s*INTEGER:\s*(?:\w+\()?([0-9]+)\)?'
+                - '\1'
+          master_item:
+            key: 'snmptrap[]'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: a883e9576601440fa1d954512eb693fa
+          name: 'ProStream: Trap Master OFF'
+          type: SNMP_TRAP
+          key: 'snmptrap["hMasterOFFState"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hMasterOFFState trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 13). The ProStream reports Master OFF state. In the 1+1 pair this means the main unit stepped down; the backup should take over. Check which side is active now. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.13.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 7579e58598374edeb77b8872fe700c38
+          name: 'ProStream: Trap Slave ON'
+          type: SNMP_TRAP
+          key: 'snmptrap["hSlaveONState"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hSlaveONState trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 15). The ProStream reports Slave ON state. In the 1+1 pair this means this unit took over as the active side. Check which side is active now. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.15.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 288c86cb489148d8b61ebfff54dbaad2
+          name: 'ProStream: Trap NTP connection failure'
+          type: SNMP_TRAP
+          key: 'snmptrap["hNTPConnectionFailure"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hNTPConnectionFailure trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 11). The ProStream lost its NTP connection. Time sync loss affects PSI/SI timing; check the NTP server and the management network path. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.11.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 045fbc2de7884cb585b695755aac1a8d
+          name: 'ProStream: Trap failure generating CW'
+          type: SNMP_TRAP
+          key: 'snmptrap["hFailureGeneratingCW"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hFailureGeneratingCW trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 17). The ProStream failed to generate a Control Word. Scrambling of the affected services stops or degrades; check the CA/SCS chain. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.17.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 1ddb3d1244734c2a82b58976aacf32e5
+          name: 'ProStream: Trap got new configuration'
+          type: SNMP_TRAP
+          key: 'snmptrap["hGotNewConfiguration"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hGotNewConfiguration trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 19). The ProStream received a new configuration. Informational: confirm the change was planned, and that the output services are still correct. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.19.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: bc9360d09bd24bc79c6e9b61d15c2c45
+          name: 'ProStream: Trap CPC card temperature exceeds limits'
+          type: SNMP_TRAP
+          key: 'snmptrap["hCPCCardTempSenseExceedLimits"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hCPCCardTempSenseExceedLimits trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 4). The CPC card temperature sensor is above its limit. Check cooling and airflow in the rack. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.4.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 2128ca6ae16f42a5b3323b5eeca5e539
+          name: 'ProStream: Trap CPC card voltage error'
+          type: SNMP_TRAP
+          key: 'snmptrap["hCPCCardVoltageError"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hCPCCardVoltageError trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 5). The CPC card reports a voltage error. Check the power supply and the card seating. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.5.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: faf4c5ae4827492193574cd6d1dafb9d
+          name: 'ProStream: Trap CPC card hardware failure'
+          type: SNMP_TRAP
+          key: 'snmptrap["hCPCCardHwFailure"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hCPCCardHwFailure trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 6). The CPC card reports a hardware failure. The 1+1 pair should keep the output up on the other unit; arrange a card replacement. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.6.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: ede8b55e57ec485b94e88e781af255b9
+          name: 'ProStream: Trap redundancy primary device inactive'
+          type: SNMP_TRAP
+          key: 'snmptrap["hRedundancyPrimaryDeviceInactive"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hRedundancyPrimaryDeviceInactive trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 82). The redundancy primary device is inactive, so the pair is running on the backup. Redundancy is lost until the primary returns. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.82.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 29e184ed113d4e308c0f0e9ece1a3434
+          name: 'ProStream: Trap redundancy backup device active'
+          type: SNMP_TRAP
+          key: 'snmptrap["hRedundancyBackupDeviceActive"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hRedundancyBackupDeviceActive trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 81). The redundancy backup device is active, so this unit took over the output. Confirm the failover was expected. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.81.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 2b9576155d6442b4ad8e8b624a2b09f7
+          name: 'ProStream: Trap redundancy no available backup'
+          type: SNMP_TRAP
+          key: 'snmptrap["hRedundancyNoAvailableBackup"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hRedundancyNoAvailableBackup trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 80). No backup device is available for the redundancy pair. A further failure would stop the output. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.80.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 4d49d154a96c4540b1776271e5bf52a0
+          name: 'ProStream: Trap redundancy no available primary'
+          type: SNMP_TRAP
+          key: 'snmptrap["hRedundancyNoAvailablePrimary"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hRedundancyNoAvailablePrimary trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.2, specific trap 86). No primary device is available for the redundancy pair. A further failure would stop the output. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.2.86.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 20deff498d6c4a5580b346afac020eaf
+          name: 'ProStream: Trap no CWS is active'
+          type: SNMP_TRAP
+          key: 'snmptrap["hNoCWSIsActive"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hNoCWSIsActive trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.5, specific trap 11). No Control Word Server is active. Scrambling cannot run; check the CWS and the SCS configuration. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.5.11.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: 22da017855c1486d9628983b21aa0bcc
+          name: 'ProStream: Trap CWS failed'
+          type: SNMP_TRAP
+          key: 'snmptrap["hCWSFailed"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hCWSFailed trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.6, specific trap 11). A Control Word Server failed. Scrambling of the affected services is at risk; check the CWS. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.6.11.'
+          tags:
+            - tag: component
+              value: trap
+        - uuid: a0f22db05bc74cdeb4672fe845c5d4fd
+          name: 'ProStream: Trap SCS ECMG connection failure'
+          type: SNMP_TRAP
+          key: 'snmptrap["hSCSECMGConnectionFailure"]'
+          delay: '0'
+          history: 30d
+          trends: '0'
+          status: ENABLED
+          value_type: TEXT
+          description: 'Raw hSCSECMGConnectionFailure trap text (HARMONIC-PROSTREAM-MIB, enterprise 1.3.6.1.4.1.1563.1.1.3.7, specific trap 15). The SCS lost its connection to the ECMG. Without ECMG the scrambler has no control words; check the ECMG server and the CA network. The trap matches by NAME, which needs snmptrapd to resolve the ProStream MIB names from ./mibs; if real trap text shows numeric OIDs instead, change the key to the numeric OID 1.3.6.1.4.1.1563.1.1.3.7.15.'
+          tags:
+            - tag: component
+              value: trap
+      discovery_rules:
+        - uuid: db484ae8e3bb446e8d094de9d0d38b97
+          name: 'ProStream: Alarm client discovery'
+          type: SNMP_AGENT
+          snmp_oid: 'discovery[{#SNMPVALUE},1.3.6.1.4.1.1563.1.1.2.1.2,{#CLIENTIP},1.3.6.1.4.1.1563.1.1.2.1.3,{#REPLAYMODE},1.3.6.1.4.1.1563.1.1.2.1.4,{#STATUS}]'
+          key: prostream.alarmclients.discovery
+          delay: 1h
+          lifetime: 30d
+          status: ENABLED
+          description: 'Discovers rows of prostreamAlarmClientTable (HARMONIC-PROSTREAM-MIB). Each row is one SNMP client configured to receive traps. Read-only check that the device is configured to send traps to the Zabbix server. No triggers: informational only. The IpAddress and Status columns are read-write on the device; this template only reads them, never writes.'
+          item_prototypes:
+            - uuid: 09429e1602564eaeb0d454346214feb3
+              name: 'ProStream: Alarm client IP [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.1.1.2.1.2.{#SNMPINDEX}]'
+              key: 'prostream.alarmclient.ip[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: CHAR
+              description: 'MIB: HARMONIC-PROSTREAM-MIB prostreamAlarmClientIpAddr. IP address of the SNMP client configured to receive traps.'
+              tags:
+                - tag: component
+                  value: trap
+            - uuid: ca105add759c477aa778740fe3d86b58
+              name: 'ProStream: Alarm client trap replay [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.1.1.2.1.3.{#SNMPINDEX}]'
+              key: 'prostream.alarmclient.replay[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: UNSIGNED
+              valuemap:
+                name: 'ProStream trap replay mode'
+              description: 'MIB: HARMONIC-PROSTREAM-MIB prostreamClientTrapReplayMode. 0 noReplay, 1 replayCurrent (alarms are replayed once, then the variable resets to noReplay).'
+              tags:
+                - tag: component
+                  value: trap
+            - uuid: 2c3e320fc4e748e6a5456ed79b91afd0
+              name: 'ProStream: Alarm client status [{#SNMPINDEX}]'
+              type: SNMP_AGENT
+              snmp_oid: 'get[1.3.6.1.4.1.1563.1.1.2.1.4.{#SNMPINDEX}]'
+              key: 'prostream.alarmclient.status[{#SNMPINDEX}]'
+              history: 7d
+              trends: '0'
+              status: ENABLED
+              value_type: UNSIGNED
+              valuemap:
+                name: 'ProStream alarm client status'
+              description: 'MIB: HARMONIC-PROSTREAM-MIB prostreamAlarmClientStatus. 1 lock (changes allowed), 2 unlock (changes applied), 3 delete.'
+              tags:
+                - tag: component
+                  value: trap
+      dashboards:
+        - uuid: 783a34b79ca04994b345eac1fe45ceb0
+          name: 'ProStream 9100 overview'
+          pages:
+            - name: Overview
+              display_period: '30'
+              widgets:
+                - type: item
+                  name: 'System name'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'System name'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProStream by SNMP'
+                        key: 'prostream.system.name[sysName.0]'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'System uptime'
+                  x: '18'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'System uptime'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProStream by SNMP'
+                        key: 'prostream.system.uptime[sysUpTime.0]'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'ICMP response time'
+                  x: '36'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'ICMP response time'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProStream by SNMP'
+                        key: 'icmppingsec'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+                - type: item
+                  name: 'Last alarm ID'
+                  x: '54'
+                  width: '18'
+                  height: '4'
+                  hide_header: 'YES'
+                  fields:
+                    - type: STRING
+                      name: bg_color
+                      value: '2E5AA8'
+                    - type: STRING
+                      name: description
+                      value: 'Last alarm ID'
+                    - type: STRING
+                      name: desc_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: desc_v_pos
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: 'VTC Harmonic ProStream by SNMP'
+                        key: 'prostream.alarm.lastid[prostreamLastAlarmID]'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+                    - type: INTEGER
+                      name: show.1
+                      value: '1'
+                    - type: STRING
+                      name: value_color
+                      value: 'FFFFFF'
+                    - type: INTEGER
+                      name: value_size
+                      value: '35'
+
+  triggers:
+    - uuid: 0be32cffafab46b4a35eb7cb5ab60de0
+      expression: 'last(/VTC Harmonic ProStream by SNMP/icmpping)=0'
+      name: 'ProStream: device is unreachable (ICMP)'
+      opdata: 'Last ping: {ITEM.LASTVALUE1}'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'The ProStream 9100 does not answer ICMP ping.'
+    - uuid: db020a907ac4432d8eb4e5c19d4e2183
+      expression: 'avg(/VTC Harmonic ProStream by SNMP/icmppingloss,5m)>{$ICMP_LOSS_WARN}'
+      name: 'ProStream: ICMP packet loss is high'
+      opdata: 'Loss (5m avg): {ITEM.LASTVALUE1} %'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'ICMP packet loss averaged over 5 minutes is above the {$ICMP_LOSS_WARN} macro (default 20%).'
+    - uuid: dd7b3ff3260d435e97c98dbc5888317f
+      expression: 'nodata(/VTC Harmonic ProStream by SNMP/prostream.system.uptime[sysUpTime.0],5m)=1'
+      name: 'ProStream: SNMP is not responding'
+      opdata: 'No sysUpTime value for 5 minutes.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: EXPRESSION
+      description: 'No SNMP value received for 5 minutes. Either SNMP is down on the device, the community is wrong, or the network path to the device is broken.'
+    - uuid: 6e495747b4b846afbda813bc73eedfd7
+      expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)>=6'
+      name: 'ProStream: emergency trap received'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (6 alert, 7 emergency, see the trap text)'
+      priority: DISASTER
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity,10m)=1'
+      description: 'A trap with severity alert(6) or emergency(7) was received from a ProStream 9100. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap.'
+    - uuid: 208aed3792424321b428f1a8b7cf567f
+      expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)=5'
+      name: 'ProStream: critical trap received'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (5 critical, see the trap text)'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity,10m)=1'
+      description: 'A trap with severity critical(5) was received from a ProStream 9100. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap.'
+    - uuid: 7c0485cb02f0455e8eef2d5dc259cb46
+      expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)=4'
+      name: 'ProStream: error trap received'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (4 error, see the trap text)'
+      priority: AVERAGE
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity,10m)=1'
+      description: 'A trap with severity error(4) was received from a ProStream 9100. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap.'
+    - uuid: 1d5cd16acb1642379b05d0196f5dd228
+      expression: 'last(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity)=3'
+      name: 'ProStream: warning trap received'
+      opdata: 'Severity: {ITEM.LASTVALUE1} (3 warning, see the trap text)'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/prostream.trap.alarm.severity,10m)=1'
+      description: 'A trap with severity warning(3) was received from a ProStream 9100. Recovers after 10 minutes without a new severity value. The severity regex has NOT yet been checked against a real trap.'
+    - uuid: 1e862143f4c04f47a3ce0ab8145d3c8c
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hMasterOFFState"]))>0'
+      name: 'ProStream: Master OFF'
+      opdata: 'hMasterOFFState trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hMasterOFFState"],10m)=1'
+      description: 'The ProStream reports Master OFF state. In the 1+1 pair this means the main unit stepped down; the backup should take over. Check which side is active now.'
+    - uuid: 8145c6e457eb4868bf4d3082fee8c7cb
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hSlaveONState"]))>0'
+      name: 'ProStream: Slave ON'
+      opdata: 'hSlaveONState trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hSlaveONState"],10m)=1'
+      description: 'The ProStream reports Slave ON state. In the 1+1 pair this means this unit took over as the active side. Check which side is active now.'
+    - uuid: 73260abeed7b4627bb8b67439b6108a5
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hNTPConnectionFailure"]))>0'
+      name: 'ProStream: NTP connection failure'
+      opdata: 'hNTPConnectionFailure trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hNTPConnectionFailure"],10m)=1'
+      description: 'The ProStream lost its NTP connection. Time sync loss affects PSI/SI timing; check the NTP server and the management network path.'
+    - uuid: f1caf8b9056e4d34b0eb08b694ba9563
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hFailureGeneratingCW"]))>0'
+      name: 'ProStream: failure generating CW'
+      opdata: 'hFailureGeneratingCW trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hFailureGeneratingCW"],10m)=1'
+      description: 'The ProStream failed to generate a Control Word. Scrambling of the affected services stops or degrades; check the CA/SCS chain.'
+    - uuid: 3717669170824220914c02f93fd97bca
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hGotNewConfiguration"]))>0'
+      name: 'ProStream: got new configuration'
+      opdata: 'hGotNewConfiguration trap received, see prostream trap text.'
+      priority: WARNING
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hGotNewConfiguration"],10m)=1'
+      description: 'The ProStream received a new configuration. Informational: confirm the change was planned, and that the output services are still correct.'
+    - uuid: 96e5415b597041229c091c198c13df7a
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hCPCCardTempSenseExceedLimits"]))>0'
+      name: 'ProStream: CPC card temperature exceeds limits'
+      opdata: 'hCPCCardTempSenseExceedLimits trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hCPCCardTempSenseExceedLimits"],10m)=1'
+      description: 'The CPC card temperature sensor is above its limit. Check cooling and airflow in the rack.'
+    - uuid: fb8a56c188254985b2180de9d752f56f
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hCPCCardVoltageError"]))>0'
+      name: 'ProStream: CPC card voltage error'
+      opdata: 'hCPCCardVoltageError trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hCPCCardVoltageError"],10m)=1'
+      description: 'The CPC card reports a voltage error. Check the power supply and the card seating.'
+    - uuid: cd85d6b09a604e38b9905e71d3290b60
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hCPCCardHwFailure"]))>0'
+      name: 'ProStream: CPC card hardware failure'
+      opdata: 'hCPCCardHwFailure trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hCPCCardHwFailure"],10m)=1'
+      description: 'The CPC card reports a hardware failure. The 1+1 pair should keep the output up on the other unit; arrange a card replacement.'
+    - uuid: e1c748efd0a34ad6aa5caa99fae57610
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyPrimaryDeviceInactive"]))>0'
+      name: 'ProStream: redundancy primary device inactive'
+      opdata: 'hRedundancyPrimaryDeviceInactive trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyPrimaryDeviceInactive"],10m)=1'
+      description: 'The redundancy primary device is inactive, so the pair is running on the backup. Redundancy is lost until the primary returns.'
+    - uuid: d2585e62d06b4ee3882434cc977bf11d
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyBackupDeviceActive"]))>0'
+      name: 'ProStream: redundancy backup device active'
+      opdata: 'hRedundancyBackupDeviceActive trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyBackupDeviceActive"],10m)=1'
+      description: 'The redundancy backup device is active, so this unit took over the output. Confirm the failover was expected.'
+    - uuid: fdc4b1e3d7aa4c41912885a3eab2b037
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyNoAvailableBackup"]))>0'
+      name: 'ProStream: redundancy no available backup'
+      opdata: 'hRedundancyNoAvailableBackup trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyNoAvailableBackup"],10m)=1'
+      description: 'No backup device is available for the redundancy pair. A further failure would stop the output.'
+    - uuid: d38e00b85c9e42a7bcd51adcda425fc0
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyNoAvailablePrimary"]))>0'
+      name: 'ProStream: redundancy no available primary'
+      opdata: 'hRedundancyNoAvailablePrimary trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hRedundancyNoAvailablePrimary"],10m)=1'
+      description: 'No primary device is available for the redundancy pair. A further failure would stop the output.'
+    - uuid: acecc6cf473a4c6f9b16f27030cb0eb7
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hNoCWSIsActive"]))>0'
+      name: 'ProStream: no CWS is active'
+      opdata: 'hNoCWSIsActive trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hNoCWSIsActive"],10m)=1'
+      description: 'No Control Word Server is active. Scrambling cannot run; check the CWS and the SCS configuration.'
+    - uuid: 9837276a6d1d4bdc82961f3dd4653248
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hCWSFailed"]))>0'
+      name: 'ProStream: CWS failed'
+      opdata: 'hCWSFailed trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hCWSFailed"],10m)=1'
+      description: 'A Control Word Server failed. Scrambling of the affected services is at risk; check the CWS.'
+    - uuid: e228cc00e29c439eb472b55b2049e123
+      expression: 'length(last(/VTC Harmonic ProStream by SNMP/snmptrap["hSCSECMGConnectionFailure"]))>0'
+      name: 'ProStream: SCS ECMG connection failure'
+      opdata: 'hSCSECMGConnectionFailure trap received, see prostream trap text.'
+      priority: HIGH
+      status: ENABLED
+      type: SINGLE
+      manual_close: 'NO'
+      recovery_mode: RECOVERY_EXPRESSION
+      recovery_expression: 'nodata(/VTC Harmonic ProStream by SNMP/snmptrap["hSCSECMGConnectionFailure"],10m)=1'
+      description: 'The SCS lost its connection to the ECMG. Without ECMG the scrambler has no control words; check the ECMG server and the CA network.'
+
+  graphs:
+    - uuid: f5ad5a2276604f5c8e1f41d539600f8c
+      name: 'ProStream: ICMP response time'
+      graph_items:
+        - sortorder: '0'
+          drawtype: SINGLE_LINE
+          color: '00CC00'
+          yaxisside: LEFT
+          calc_fnc: AVG
+          type: SIMPLE
+          item:
+            host: 'VTC Harmonic ProStream by SNMP'
+            key: icmppingsec
